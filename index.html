@@ -1,0 +1,43 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><meta name="robots" content="noindex, nofollow"><title>ทดสอบสแกน QC · น้องวิ๊ง</title>
+<style>
+body{font-family:sans-serif;margin:0;padding:12px;background:#f6f6f6;font-size:20px;color:#222}
+h1{font-size:22px;margin:4px 0 10px}
+button{display:block;width:100%;font-size:24px;padding:18px;margin:10px 0;border:0;border-radius:14px;color:#fff;background:#2e7d32}
+button.alt{background:#1565c0} button.gray{background:#757575}
+#reader{width:100%;margin:8px 0;border-radius:12px;overflow:hidden;background:#000}
+#res{font-size:30px;font-weight:bold;padding:16px;border-radius:14px;margin:8px 0;background:#fff;text-align:center;min-height:40px}
+#res.ok{background:#c8e6c9} #res.bad{background:#ffcdd2}
+#log{font-size:13px;color:#555;white-space:pre-wrap;word-break:break-all}
+</style></head><body>
+<h1>📷 ทดสอบสแกนป้ายสินค้า</h1>
+<!-- หน้าทดสอบ ห้อง 06 · ไม่เก็บข้อมูล ไม่ส่งอะไร · ไม่ขอรหัส/ข้อมูลส่วนตัว -->
+<div id="res">กดปุ่มเขียวแล้วส่องป้าย</div>
+<button id="b1">▶ เปิดกล้องสแกน</button>
+<div id="reader"></div>
+<button id="b2" class="alt">📸 ถ่ายรูปป้ายแทน</button>
+<input id="f" type="file" accept="image/*" capture="environment" style="display:none">
+<button id="b3" class="gray">⏹ ปิดกล้อง</button>
+<div id="log"></div>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const L=t=>{document.getElementById('log').textContent+=t+'\n';};
+const R=document.getElementById('res');let n=0,t0=0,qr=null,busy=false;
+L('เครื่อง: '+navigator.userAgent.slice(0,140));
+L('ตัวอ่านในเครื่อง (BarcodeDetector): '+(('BarcodeDetector' in window)?'มี':'ไม่มี'));
+L('ขอกล้องได้ไหม: '+((navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)?'มีคำสั่ง':'ไม่มีคำสั่ง'));
+function beep(ok){try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.frequency.value=ok?880:220;o.connect(a.destination);o.start();setTimeout(()=>{o.stop();a.close();},ok?150:600);}catch(e){}}
+function sku(c){const m=String(c).match(/([A-Z]{1,3}\d{3,5})$/);return m?m[1]:'?';}
+function show(c,how){n++;const s=((Date.now()-t0)/1000).toFixed(1);R.className='ok';R.innerHTML='✅ '+sku(c)+'<br><span style="font-size:16px">'+c+' · '+how+(t0?' · '+s+' วิ':'')+' · ครั้งที่ '+n+'</span>';beep(true);if(navigator.vibrate)navigator.vibrate(150);L(new Date().toLocaleTimeString('th-TH')+' อ่านได้ '+c+' ('+how+(t0?' '+s+' วิ':'')+')');}
+function fail(m){R.className='bad';R.textContent='❌ '+m;beep(false);L('พลาด: '+m);}
+const F=[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.QR_CODE];
+function mk(){if(!qr)qr=new Html5Qrcode('reader',{formatsToSupport:F,experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});return qr;}
+document.getElementById('b1').onclick=async()=>{if(busy)return;busy=true;R.className='';R.textContent='กำลังเปิดกล้อง…';t0=Date.now();
+ try{await mk().start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*0.9),height:Math.floor(Math.min(h,w)*0.4)}),aspectRatio:1.333},
+   async c=>{show(c,'กล้อง');try{await qr.pause(true);}catch(e){}setTimeout(()=>{try{qr.resume();t0=Date.now();R.className='';R.textContent='พร้อมสแกนชิ้นถัดไป';}catch(e){}},1500);},()=>{});
+   R.textContent='ส่องป้ายให้อยู่ในกรอบ';L('เปิดกล้องได้ ✅');}
+ catch(e){busy=false;fail('เปิดกล้องไม่ได้: '+(e&&e.name?e.name+' ':'')+String(e&&e.message||e).slice(0,160));}};
+document.getElementById('b3').onclick=async()=>{try{if(qr)await qr.stop();}catch(e){}busy=false;R.className='';R.textContent='ปิดกล้องแล้ว';};
+document.getElementById('b2').onclick=()=>document.getElementById('f').click();
+document.getElementById('f').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;try{if(qr&&busy){await qr.stop();busy=false;}}catch(e){}
+ t0=Date.now();R.className='';R.textContent='กำลังอ่านรูป…';try{const c=await mk().scanFile(file,false);show(c,'รูปถ่าย');}catch(e){fail('อ่านจากรูปไม่ได้ ลองถ่ายใกล้ขึ้น/ไม่ให้แสงสะท้อน');}ev.target.value='';};
+</script></body></html>
