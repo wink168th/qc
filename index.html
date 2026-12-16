@@ -1,43 +1,107 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><meta name="robots" content="noindex, nofollow"><title>ทดสอบสแกน QC · น้องวิ๊ง</title>
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://res.bigseller.pro; connect-src https://script.google.com https://script.googleusercontent.com; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#1b1b1b">
+<link rel="icon" href="data:,">
+<title>งาน QC · วิ๊ง 168</title>
+<!-- หน้างาน QC รายลัง · บริษัท วิ๊ง 168 จำกัด · ห้อง 06 · v1 (17/12/69)
+     ไม่มีข้อมูลสินค้า/รายชื่อ/รหัสในไฟล์นี้ · ข้อมูลอยู่ในชีตที่ล็อก ดึงผ่าน API ด้วยรหัสส่วนตัวในลิงก์ -->
 <style>
-body{font-family:sans-serif;margin:0;padding:12px;background:#f6f6f6;font-size:20px;color:#222}
-h1{font-size:22px;margin:4px 0 10px}
-button{display:block;width:100%;font-size:24px;padding:18px;margin:10px 0;border:0;border-radius:14px;color:#fff;background:#2e7d32}
-button.alt{background:#1565c0} button.gray{background:#757575}
-#reader{width:100%;margin:8px 0;border-radius:12px;overflow:hidden;background:#000}
-#res{font-size:30px;font-weight:bold;padding:16px;border-radius:14px;margin:8px 0;background:#fff;text-align:center;min-height:40px}
-#res.ok{background:#c8e6c9} #res.bad{background:#ffcdd2}
-#log{font-size:13px;color:#555;white-space:pre-wrap;word-break:break-all}
-</style></head><body>
-<h1>📷 ทดสอบสแกนป้ายสินค้า</h1>
-<!-- หน้าทดสอบ ห้อง 06 · ไม่เก็บข้อมูล ไม่ส่งอะไร · ไม่ขอรหัส/ข้อมูลส่วนตัว -->
-<div id="res">กดปุ่มเขียวแล้วส่องป้าย</div>
-<button id="b1">▶ เปิดกล้องสแกน</button>
-<div id="reader"></div>
-<button id="b2" class="alt">📸 ถ่ายรูปป้ายแทน</button>
-<input id="f" type="file" accept="image/*" capture="environment" style="display:none">
-<button id="b3" class="gray">⏹ ปิดกล้อง</button>
-<div id="log"></div>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-<script>
-const L=t=>{document.getElementById('log').textContent+=t+'\n';};
-const R=document.getElementById('res');let n=0,t0=0,qr=null,busy=false;
-L('เครื่อง: '+navigator.userAgent.slice(0,140));
-L('ตัวอ่านในเครื่อง (BarcodeDetector): '+(('BarcodeDetector' in window)?'มี':'ไม่มี'));
-L('ขอกล้องได้ไหม: '+((navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)?'มีคำสั่ง':'ไม่มีคำสั่ง'));
-function beep(ok){try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.frequency.value=ok?880:220;o.connect(a.destination);o.start();setTimeout(()=>{o.stop();a.close();},ok?150:600);}catch(e){}}
-function sku(c){const m=String(c).match(/([A-Z]{1,3}\d{3,5})$/);return m?m[1]:'?';}
-function show(c,how){n++;const s=((Date.now()-t0)/1000).toFixed(1);R.className='ok';R.innerHTML='✅ '+sku(c)+'<br><span style="font-size:16px">'+c+' · '+how+(t0?' · '+s+' วิ':'')+' · ครั้งที่ '+n+'</span>';beep(true);if(navigator.vibrate)navigator.vibrate(150);L(new Date().toLocaleTimeString('th-TH')+' อ่านได้ '+c+' ('+how+(t0?' '+s+' วิ':'')+')');}
-function fail(m){R.className='bad';R.textContent='❌ '+m;beep(false);L('พลาด: '+m);}
-const F=[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.QR_CODE];
-function mk(){if(!qr)qr=new Html5Qrcode('reader',{formatsToSupport:F,experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});return qr;}
-document.getElementById('b1').onclick=async()=>{if(busy)return;busy=true;R.className='';R.textContent='กำลังเปิดกล้อง…';t0=Date.now();
- try{await mk().start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*0.9),height:Math.floor(Math.min(h,w)*0.4)}),aspectRatio:1.333},
-   async c=>{show(c,'กล้อง');try{await qr.pause(true);}catch(e){}setTimeout(()=>{try{qr.resume();t0=Date.now();R.className='';R.textContent='พร้อมสแกนชิ้นถัดไป';}catch(e){}},1500);},()=>{});
-   R.textContent='ส่องป้ายให้อยู่ในกรอบ';L('เปิดกล้องได้ ✅');}
- catch(e){busy=false;fail('เปิดกล้องไม่ได้: '+(e&&e.name?e.name+' ':'')+String(e&&e.message||e).slice(0,160));}};
-document.getElementById('b3').onclick=async()=>{try{if(qr)await qr.stop();}catch(e){}busy=false;R.className='';R.textContent='ปิดกล้องแล้ว';};
-document.getElementById('b2').onclick=()=>document.getElementById('f').click();
-document.getElementById('f').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;try{if(qr&&busy){await qr.stop();busy=false;}}catch(e){}
- t0=Date.now();R.className='';R.textContent='กำลังอ่านรูป…';try{const c=await mk().scanFile(file,false);show(c,'รูปถ่าย');}catch(e){fail('อ่านจากรูปไม่ได้ ลองถ่ายใกล้ขึ้น/ไม่ให้แสงสะท้อน');}ev.target.value='';};
-</script></body></html>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai","Sarabun",sans-serif;background:#fff;color:#1b1b1b;font-size:18px;-webkit-tap-highlight-color:transparent}
+button,input{font-family:inherit}
+#app{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+.bar{padding:12px 16px;background:#1b1b1b;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;z-index:5}
+.bar.blue{background:#0b57d0}.bar.orange{background:#b26a00}
+.bar b{font-size:20px}.bar small{font-size:15px;opacity:.9}
+.bar .who{font-size:22px;font-weight:700}
+.pad{padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.grow{flex:1}
+.foot{padding:12px 16px 22px;display:flex;flex-direction:column;gap:10px;margin-top:auto}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:60px;border-radius:16px;border:0;background:#0b57d0;color:#fff;font-size:22px;font-weight:700;cursor:pointer;padding:8px 12px;text-align:center}
+.btn.big{min-height:96px;font-size:30px}
+.btn.green{background:#1e6b3a}.btn.gray{background:#7a8899}.btn.dark{background:#33404f}
+.btn.line{background:#fff;color:#0b57d0;border:3px solid #0b57d0}
+.btn.warn{background:#fff4e5;color:#6b3f00;border:3px solid #b26a00;font-size:20px;min-height:54px}
+.btn.white{background:#fff;color:#b3261e;min-height:80px;font-size:30px}
+.btn:disabled{opacity:.45}
+.link{background:none;border:0;color:#0b57d0;font-size:17px;padding:8px;text-decoration:underline;cursor:pointer}
+.h{font-size:20px;font-weight:700;margin:4px 0 0}
+.muted{color:#4a5560;font-size:15px}
+.hero{width:100%;height:190px;object-fit:contain;background:#f3f5f8;display:block}
+.thumb{width:88px;height:88px;object-fit:cover;border-radius:12px;background:#f3f5f8;flex-shrink:0}
+.row{display:flex;gap:12px;align-items:center}
+.code{font-size:34px;font-weight:800;line-height:1}
+.name{font-size:18px;margin-top:4px;word-break:break-word}
+.qtybox{background:#1e6b3a;color:#fff;border-radius:14px;padding:8px 14px;text-align:center;flex-shrink:0}
+.qtybox b{display:block;font-size:34px;line-height:1.05}
+.note{background:#fff3c4;border:2px solid #e0b100;border-radius:12px;padding:10px 12px;font-size:20px;font-weight:700;color:#5a4300}
+.yellow{background:#fff3c4;border:2px solid #e0b100;border-radius:12px;padding:10px 12px;font-size:18px;color:#5a4300}
+.task{display:flex;align-items:center;gap:14px;width:100%;min-height:58px;padding:6px 14px;border-radius:14px;border:3px solid #9e9e9e;background:#fff;font-size:22px;font-weight:700;color:#1b1b1b;text-align:left;cursor:pointer}
+.task i{width:34px;height:34px;border-radius:8px;background:#d9d9d9;color:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:24px;flex-shrink:0}
+.task.on{border-color:#1e6b3a;background:#e6f4ea}.task.on i{background:#1e6b3a}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pick{min-height:56px;border-radius:14px;border:3px solid #9e9e9e;background:#fff;color:#1b1b1b;font-size:20px;font-weight:700;cursor:pointer;padding:4px 8px}
+.pick.on{background:#0b57d0;border-color:#0b57d0;color:#fff}
+.pick.or.on{background:#b26a00;border-color:#b26a00}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:46px;padding:0 14px;border-radius:23px;border:2px solid #9e9e9e;background:#fff;color:#33404f;font-size:17px;font-weight:700;cursor:pointer}
+.chip.on{border-color:#1e6b3a;background:#e6f4ea;color:#1e6b3a}
+.chip.blue.on{border-color:#0b57d0;background:#0b57d0;color:#fff}
+.stepper{display:flex;align-items:center;justify-content:center;gap:20px}
+.stepper button{width:84px;height:84px;border-radius:50%;border:0;background:#e3e8ee;font-size:46px;font-weight:700;cursor:pointer;color:#1b1b1b}
+.stepper .n{font-size:60px;font-weight:800;min-width:110px;text-align:center}
+input.txt{height:52px;border-radius:12px;border:2px solid #9e9e9e;padding:0 12px;font-size:20px;width:100%}
+input.num{height:60px;border-radius:12px;border:2px solid #9e9e9e;text-align:center;font-size:30px;font-weight:800;width:130px}
+.dots{display:flex;justify-content:center;gap:18px}
+.dot{width:72px;height:72px;border-radius:50%;border:3px solid #9e9e9e;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#5f6b78}
+.dot.ok{background:#1e6b3a;border-color:#1e6b3a;color:#fff}
+.msg{padding:12px;border-radius:14px;background:#e6f4ea;color:#1e6b3a;font-size:22px;font-weight:700;text-align:center}
+.msg.allok{background:#1e6b3a;color:#fff}
+.done{margin:4px 0;padding:22px;border-radius:20px;background:#e6f4ea;border:3px solid #1e6b3a;text-align:center}
+.done b{font-size:30px;color:#1e6b3a;display:block}
+.jobs{display:flex;flex-direction:column;gap:6px}
+.job{display:flex;gap:10px;align-items:center;border:2px solid #e3e8ee;border-radius:12px;padding:6px 8px}
+.job img{width:52px;height:52px;object-fit:cover;border-radius:8px;background:#f3f5f8}
+.job .t{flex:1;min-width:0}.job .t b{font-size:20px}.job .t div{font-size:15px;color:#4a5560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st{font-size:15px;font-weight:700;padding:4px 8px;border-radius:10px;background:#e3e8ee;white-space:nowrap}
+.st.ok{background:#e6f4ea;color:#1e6b3a}.st.go{background:#e8f0fe;color:#0b57d0}
+#camwrap{display:none;padding:0 16px}
+#camwrap.on{display:block}
+#reader{width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:120px}
+.full{position:fixed;inset:0;z-index:20;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:16px;padding:40px 20px 24px;text-align:center}
+.full.red{background:#b3261e;color:#fff}
+.full.yel{background:#fff3c4;color:#5a4300}
+.full .big{font-size:42px;font-weight:800;line-height:1.2}
+.full .mid{font-size:24px;font-weight:700;line-height:1.4}
+.full .box{font-size:18px;background:#fff;color:#1b1b1b;border-radius:14px;padding:12px 14px;width:100%}
+.full .foot{width:100%;padding:0}
+.full.red .link{color:#fff}
+#busy{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center}
+#busy.on{display:flex}
+#busy div{background:#fff;border-radius:18px;padding:26px 30px;font-size:24px;font-weight:700;text-align:center;max-width:80%}
+#toast{position:fixed;left:12px;right:12px;bottom:18px;z-index:40;background:#1e6b3a;color:#fff;border-radius:14px;padding:14px 16px;font-size:20px;font-weight:700;text-align:center;display:none}
+#toast.on{display:block}#toast.bad{background:#b3261e}
+.small{font-size:14px;color:#4a5560;word-break:break-all}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"></div>
+  <div id="camwrap"><div id="reader"></div></div>
+  <div id="bottom" class="grow" style="display:flex;flex-direction:column"></div>
+</div>
+<input id="photo" type="file" accept="image/*" capture="environment" style="display:none">
+<input id="labelpic" type="file" accept="image/*" capture="environment" style="display:none">
+<div id="busy"><div id="busytxt">กำลังบันทึก…</div></div>
+<div id="toast"></div>
+<script src="html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

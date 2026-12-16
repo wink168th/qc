@@ -1,0 +1,547 @@
+/* งาน QC รายลัง · หน้าเว็บ v1 (ห้อง 06 · 17/12/69)
+ * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
+ * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
+ */
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
+  var VER = 'web-v1';
+  var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
+  var LS = {
+    get: function (k) { try { return localStorage.getItem('qc_' + k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem('qc_' + k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem('qc_' + k); } catch (e) {} }
+  };
+  // ทางทดสอบ (ห้อง 06): ?api=<url> ใช้ได้เฉพาะ localhost
+  try {
+    var tu = new URLSearchParams(location.search).get('api');
+    if (tu && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = tu;
+  } catch (e) {}
+
+  var S = { key: null, me: null, pid: null, jobs: [], job: null, ticks: {}, randN: 0, randNeed: 3, count: 0,
+            defect: { kind: '', n: 1, photo: '' }, prod: null, form: null, camMode: '', lastScan: '', lastAt: 0, handling: false };
+
+  // ---------- เครื่องมือ ----------
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function normG(raw) { var s = String(raw || '').replace(/\s+/g, '').toUpperCase(); return /^[A-Z0-9]{4,32}$/.test(s) ? s : ''; }
+  function tail(g) { var m = String(g).match(/[A-Z][A-Z0-9]*$/); return m ? m[0] : String(g); }
+  function isBoss() { return !!(S.me && /แจกงาน|หัวหน้า/.test(S.me.role || '')); }
+  function img(src, cls, alt) { return src ? '<img class="' + cls + '" src="' + esc(src) + '" alt="' + esc(alt || 'รูปสินค้า') + '" loading="lazy">' : '<div class="' + cls + '"></div>'; }
+  var AC = null;
+  function audio() { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} }
+  function beep(ok) {
+    try {
+      audio(); if (!AC) return;
+      var seq = ok ? [[880, 0, .15]] : [[300, 0, .35], [220, .45, .35], [300, .9, .35], [220, 1.35, .5]];
+      seq.forEach(function (x) { var o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = x[0]; g.gain.value = .4; o.connect(g); g.connect(AC.destination); o.start(AC.currentTime + x[1]); o.stop(AC.currentTime + x[1] + x[2]); });
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 120 : [400, 150, 400, 150, 600]); } catch (e) {}
+  }
+  var toastT = null;
+  function toast(t, bad) { if (!t) return; var el = $('toast'); el.textContent = t; el.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(function () { el.className = ''; }, bad ? 5000 : 2600); }
+  function busy(on, t) { $('busytxt').textContent = t || 'กำลังบันทึก…'; $('busy').className = on ? 'on' : ''; }
+  var lastScr = '';
+  function paint(top, bottom, cam, name) {
+    var keep = name && name === lastScr, y = window.scrollY; lastScr = name || '';
+    if (!cam) camStop();
+    $('top').innerHTML = top || ''; $('bottom').innerHTML = bottom || '';
+    var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove();
+    $('camwrap').className = cam ? 'on' : '';
+    window.scrollTo(0, keep ? y : 0);
+  }
+  function overlay(html, cls) { var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove(); var d = document.createElement('div'); d.className = 'full ' + cls; d.innerHTML = html; document.body.appendChild(d); }
+  function bar(title, right, color) {
+    return '<div class="bar ' + (color || '') + '"><b>' + esc(title) + '</b><span>' + (right || '') + '</span></div>';
+  }
+  function whoRight() {
+    var s = '<span class="who">' + esc(S.me ? S.me.name : '') + '</span>';
+    if (S.me && S.me.type === 'เครื่อง') s += ' <button class="link" style="color:#fff" data-go="changePerson">เปลี่ยนคน</button>';
+    return s;
+  }
+
+  // ---------- API ----------
+  var ERR = {
+    auth: 'ลิงก์นี้ใช้ไม่ได้แล้ว ขอลิงก์ใหม่จากทราย', action: 'ระบบไม่รู้จักคำสั่ง (แจ้งทราย)', person: 'ยังไม่ได้เลือกชื่อ',
+    role: 'ชื่อนี้ไม่มีสิทธิ์แจกงาน', g: 'อ่านป้ายไม่ได้ ลองสแกนใหม่', to: 'ไม่พบชื่อคนรับงาน', qty: 'จำนวนไม่ถูกต้อง',
+    input: 'ข้อมูลไม่ครบ ลองใหม่', job: 'ไม่พบงานนี้ (อาจเป็นงานของคนอื่น)', kind: 'เลือกแบบของเสียก่อน',
+    photo: 'รูปใช้ไม่ได้ ลองถ่ายใหม่', type: 'ชนิดเรื่องไม่ถูกต้อง', busy: 'ระบบยุ่งอยู่ ลองอีกครั้ง', server: 'ระบบขัดข้อง ลองอีกครั้ง (ถ้าซ้ำแจ้งทราย)',
+    net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: ''
+  };
+  function post(a, p) {
+    var body = { a: a, k: S.key, v: VER };
+    if (S.pid) body.p = S.pid;
+    for (var x in (p || {})) body[x] = p[x];
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, 40000);
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return { ok: false, err: 'net' }; })
+      .then(function (r) { clearTimeout(t); return r || { ok: false, err: 'server' }; });
+  }
+  /** เรียก API พร้อมจอ "กำลังบันทึก…" กันกดซ้ำ · ยุ่ง = ลองซ้ำเอง 1 ครั้ง */
+  function call(a, p, txt) {
+    if (S.calling) return Promise.resolve({ ok: false, err: 'dup' });
+    S.calling = true; busy(true, txt);
+    return post(a, p).then(function (r) {
+      if (!r.ok && r.err === 'busy') return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return post(a, p); });
+      return r;
+    }).then(function (r) {
+      S.calling = false; busy(false);
+      if (!r.ok && r.err === 'auth') { LS.del('k'); S.key = null; screenBadKey(); }
+      return r;
+    });
+  }
+  function errText(r) { var e = r && r.err; return Object.prototype.hasOwnProperty.call(ERR, e) ? ERR[e] : ('ไม่สำเร็จ (' + esc(e) + ')'); }
+
+  // ---------- กล้อง ----------
+  var qr = null, camOn = false, camStarting = false, stopP = null;
+  function formats() { var F = window.Html5QrcodeSupportedFormats; return F ? [F.CODE_128, F.CODE_39, F.EAN_13, F.QR_CODE] : undefined; }
+  function scanner() {
+    if (!qr) qr = new Html5Qrcode('reader', { formatsToSupport: formats(), experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
+    return qr;
+  }
+  function camStart(mode) {
+    S.camMode = mode;
+    if (stopP) return stopP.then(function () { return S.camMode === mode ? camStart(mode) : false; });
+    if (camOn || camStarting) return Promise.resolve(true);
+    camStarting = true;
+    return scanner().start({ facingMode: 'environment' },
+      { fps: 10, qrbox: function (w, h) { return { width: Math.floor(w * 0.9), height: Math.floor(Math.min(h, w) * 0.4) }; }, aspectRatio: 1.333 },
+      function (txt) { onScan(txt, 'กล้อง'); }, function () {})
+      .then(function () { camOn = true; camStarting = false; if (!S.camMode) camStop(); return true; })
+      .catch(function (e) {
+        camStarting = false; camOn = false;
+        var m = $('camerr'); if (m) m.innerHTML = '❌ เปิดกล้องไม่ได้ · กดปุ่ม "ถ่ายรูปป้ายแทน" ได้<br><span class="small">' + esc((e && e.name ? e.name + ' ' : '') + String((e && e.message) || e).slice(0, 120)) + '</span>';
+        return false;
+      });
+  }
+  function camStop() {
+    S.camMode = '';
+    if (!qr || !camOn) return Promise.resolve();
+    camOn = false;
+    stopP = qr.stop().catch(function () {}).then(function () { stopP = null; });
+    return stopP;
+  }
+  function camPause() { try { if (qr && camOn) qr.pause(true); } catch (e) {} }
+  function camResume() { try { if (qr && camOn) qr.resume(); } catch (e) {} }
+  function onScan(txt, how) {
+    var now = Date.now();
+    if (S.handling) return;
+    if (txt === S.lastScan && now - S.lastAt < 3000) return;
+    S.lastScan = txt; S.lastAt = now;
+    var mode = S.camMode; if (!mode) return;
+    S.handling = true; camPause();
+    Promise.resolve(HANDLERS[mode](txt, how)).catch(function () {}).then(function () {
+      S.handling = false;
+      if (S.camMode) setTimeout(camResume, S.camMode === 'random' ? 2000 : 600);
+    });
+  }
+  function fromPhoto(input) {
+    var f = input.files && input.files[0]; input.value = '';
+    if (!f) return;
+    var mode = S.camMode;
+    var go = function () {
+      busy(true, 'กำลังอ่านรูป…');
+      return scanner().scanFile(f, false).then(function (txt) { busy(false); S.camMode = mode; S.lastScan = ''; onScan(txt, 'รูปถ่าย'); })
+        .catch(function () { busy(false); S.camMode = mode; toast('อ่านจากรูปไม่ได้ ลองถ่ายใกล้ขึ้น ไม่ให้แสงสะท้อน', true); if (camOn) camResume(); });
+    };
+    if (camOn) camStop().then(go); else (stopP || Promise.resolve()).then(go);
+  }
+  function camBlock(hint) {
+    return '<div class="pad" style="padding-bottom:4px"><div class="h">' + hint + '</div><div id="camerr" class="muted">ส่องป้ายให้อยู่ในกรอบ · ถ้ากล้องขึ้นถามให้กด "อนุญาต"</div></div>';
+  }
+  function camFoot(extra) {
+    return '<div class="foot"><button class="btn dark" data-go="labelPhoto">📸 ถ่ายรูปป้ายแทน</button>' + (extra || '') + '</div>';
+  }
+
+  // ---------- เริ่ม ----------
+  function readKeyFromUrl() {
+    var k = null;
+    var h = location.hash.replace(/^#/, ''), hp = new URLSearchParams(h), sp = new URLSearchParams(location.search);
+    if (hp.get('k')) k = hp.get('k'); else if (sp.get('k')) k = sp.get('k');
+    if (h || sp.get('k')) {
+      sp.delete('k');
+      var q = sp.toString();
+      try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '')); } catch (e) {}
+    }
+    return (k && KEY_RE.test(k)) ? k : null;
+  }
+  function boot() {
+    var k = readKeyFromUrl();
+    if (k) { LS.set('k', k); LS.del('p'); LS.del('pd'); }
+    S.key = LS.get('k');
+    if (!S.key) return screenNoKey();
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="h">กำลังเปิด…</div></div>');
+    call('me', {}, 'กำลังเปิด…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') screenRetry(r); return; }
+      S.me = r;
+      if (r.type === 'เครื่อง') {
+        var pid = LS.get('p'), pd = LS.get('pd');
+        if (pid && pd === today() && (r.people || []).some(function (x) { return x.id === pid; })) return choosePerson(pid);
+        return screenPick();
+      }
+      afterMe();
+    });
+  }
+  function afterMe() { if (isBoss()) screenMenu(); else screenHome(); }
+  function screenRetry(r) {
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="yellow">' + errText(r) + '</div></div><div class="foot"><button class="btn" data-go="reload">ลองใหม่</button></div>');
+  }
+  function screenBadKey() {
+    camStop();
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="note">ลิงก์นี้ใช้ไม่ได้แล้ว<br>ขอลิงก์ใหม่จากทราย ทาง LINE</div></div><div class="foot"><button class="btn line" data-go="camTest">ทดสอบกล้องอย่างเดียว</button></div>');
+  }
+  function screenNoKey() {
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="yellow">ลิงก์นี้ยังไม่มีรหัสส่วนตัว · <b>ใช้ทดสอบกล้องได้อย่างเดียว</b><br>จะเริ่มงาน QC ให้เปิดลิงก์ส่วนตัวที่ได้จากทราย/น้องวิ๊ง</div></div><div class="foot"><button class="btn green" data-go="camTest">▶ ทดสอบสแกนป้าย</button></div>');
+  }
+
+  // ---------- โหมดทดสอบกล้อง (ไม่มีรหัส · ไม่ส่งอะไร) ----------
+  var testN = 0;
+  function screenCamTest() {
+    paint(bar('ทดสอบสแกนป้าย', '<span class="small" style="color:#fff">ไม่บันทึกอะไร</span>') + camBlock('📷 ส่องป้ายสินค้า'),
+      '<div class="pad"><div id="testres" class="msg" style="background:#f3f5f8;color:#1b1b1b">รอสแกน…</div><div class="small">เครื่อง: ' + esc(navigator.userAgent.slice(0, 120)) + '</div></div>' + camFoot('<button class="btn line" data-go="back">กลับ</button>'), true, 'test');
+    camStart('test');
+  }
+
+  // ---------- มือถือกลาง: เลือกชื่อ ----------
+  function screenPick() {
+    S.pid = null;
+    var ppl = (S.me.people || []).map(function (p) { return '<button class="pick" data-pid="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('');
+    paint(bar('งาน QC · ' + (S.me.device || 'มือถือกลาง'), ''), '<div class="pad"><div class="h" style="font-size:26px">ใครใช้เครื่องนี้ตอนนี้</div><div class="grid2">' + (ppl || '<div class="muted">ยังไม่มีรายชื่อ (แจ้งทราย)</div>') + '</div></div>');
+  }
+  function choosePerson(pid) {
+    var p = (S.me.people || []).filter(function (x) { return x.id === pid; })[0];
+    if (!p) return screenPick();
+    S.pid = pid; LS.set('p', pid); LS.set('pd', today());
+    call('me', {}, 'กำลังเปิด…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') screenRetry(r); return; }
+      var people = S.me.people, dev = S.me.device;
+      S.me = r; S.me.people = r.people || people; S.me.device = r.device || dev;
+      S.me.name = p.name; if (!S.me.role && p.role) S.me.role = p.role;
+      afterMe();
+    });
+  }
+
+  // ---------- เมนูหัวหน้า/ผู้แจกงาน ----------
+  function screenMenu() {
+    paint(bar('งาน QC', whoRight(), 'blue'),
+      '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button><button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button></div>');
+  }
+
+  // ---------- จอป้า: หน้าแรก ----------
+  function screenHome() {
+    S.job = null;
+    paint(bar('งาน QC', whoRight()) + camBlock('สแกนป้ายสินค้าในลัง เพื่อเริ่มลังใหม่'), '<div class="pad"><div id="jobs" class="muted">กำลังโหลดงานวันนี้…</div></div>' +
+      camFoot(isBoss() ? '<button class="btn line" data-go="menu">กลับเมนู</button>' : '<button class="btn line" data-go="refresh">โหลดงานใหม่</button>'), true, 'home');
+    camStart('box');
+    post('mytasks', {}).then(function (r) {
+      var el = $('jobs'); if (!el) return;
+      if (!r.ok) { el.innerHTML = '<span class="muted">' + errText(r) + '</span>'; return; }
+      S.jobs = r.jobs || [];
+      if (!S.jobs.length) { el.innerHTML = '<div class="yellow">วันนี้ยังไม่มีลังที่แจกให้ · รอพี่พรแจกงาน</div>'; return; }
+      var done = S.jobs.filter(function (j) { return j.status === 'เสร็จ'; }).length;
+      el.innerHTML = '<div class="h">งานวันนี้ ' + S.jobs.length + ' ลัง · เสร็จ ' + done + '</div><div class="jobs">' + S.jobs.map(function (j) {
+        var st = j.status === 'เสร็จ' ? '<span class="st ok">เสร็จ ' + esc(j.counted) + '</span>' : (j.status === 'กำลังทำ' ? '<span class="st go">กำลังทำ</span>' : '<span class="st">รอทำ</span>');
+        return '<div class="job">' + img(j.img, '', j.code) + '<div class="t"><b>' + esc(j.code) + '</b> · ' + esc(j.qty) + ' ชิ้น<div>' + esc(j.name) + '</div></div>' + st + '</div>';
+      }).join('') + '</div>';
+    });
+  }
+  function boxNo(j) {
+    var i = S.jobs.map(function (x) { return x.j; }).indexOf(j);
+    return S.jobs.length ? ('ลังที่ ' + (i >= 0 ? i + 1 : S.jobs.length + 1) + ' / ' + Math.max(S.jobs.length, i + 1)) : '';
+  }
+  function onBoxScan(raw) {
+    var g = normG(raw);
+    if (!g) { beep(false); toast('อ่านได้แต่ไม่ใช่ป้ายสินค้า ลองใหม่', true); return; }
+    return call('open', { g: g, raw: String(raw).slice(0, 60) }, 'กำลังเช็กลัง…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') { beep(false); toast(errText(r), true); } return; }
+      if (!r.match) { camStop(); beep(false); return screenWrong({ g: g, code: r.code, name: r.name, known: r.known, j: '' }); }
+      beep(true); camStop();
+      S.job = r; S.ticks = loadTicks(r.j);
+      if (!S.jobs.some(function (x) { return x.j === r.j; })) S.jobs.push(r);
+      screenJob();
+      if (!r.known) {
+        overlay('<div class="big">สินค้าใหม่</div><div class="mid">ยังไม่มีในระบบ<br>ทำงานต่อได้ตามปกติ</div><div class="box">รหัส <b>' + esc(r.code) + '</b><br><span class="small">' + esc(g) + '</span></div><div class="foot"><button class="btn green" data-go="closeFull">ทำต่อ</button></div>', 'yel');
+      }
+    });
+  }
+
+  // ---------- จอป้า: งานของลัง ----------
+  function loadTicks(j) { try { return JSON.parse(LS.get('t_' + j) || '{}'); } catch (e) { return {}; } }
+  function saveTicks() { if (S.job) LS.set('t_' + S.job.j, JSON.stringify(S.ticks)); }
+  function screenJob() {
+    var J = S.job;
+    if (J.status === 'เสร็จ') {
+      paint(bar(J.code, boxNo(J.j)), img(J.img, 'hero', J.code) + '<div class="pad"><div class="done"><b>ลังนี้เสร็จแล้ว</b>' + esc(J.counted) + ' ชิ้น</div></div><div class="foot"><button class="btn" data-go="home">สแกนลังถัดไป</button><button class="btn warn" data-go="defect">เจอของเสีย / มีปัญหา</button></div>');
+      return;
+    }
+    var tasks = J.tasks || [];
+    var all = tasks.every(function (t) { return S.ticks[t]; });
+    var th = tasks.map(function (t) { return '<button class="task' + (S.ticks[t] ? ' on' : '') + '" data-tick="' + esc(t) + '"><i>' + (S.ticks[t] ? '✓' : '') + '</i>' + esc(t) + '</button>'; }).join('');
+    paint(bar('งาน QC · ' + (S.me.name || ''), boxNo(J.j)),
+      img(J.img, 'hero', J.code) +
+      '<div class="pad"><div class="row" style="justify-content:space-between"><div><div class="code">' + esc(J.code) + '</div><div class="name">' + esc(J.name || 'สินค้าใหม่ (ยังไม่มีชื่อในระบบ)') + '</div></div>' +
+      '<div class="qtybox">ลังนี้<b>' + esc(J.qty) + '</b>ชิ้น</div></div>' +
+      (J.note ? '<div class="note">ข้อควรดู: ' + esc(J.note) + '</div>' : '') +
+      (tasks.length ? '<div class="h">แตะเมื่อทำเสร็จ</div>' + th : '') + '</div>' +
+      '<div class="foot"><button class="btn warn" data-go="defect">เจอของเสีย / มีปัญหา</button><button class="btn" data-go="random"' + (all ? '' : ' disabled') + '>ต่อไป: สแกนสุ่ม ' + Math.min(3, J.qty || 3) + ' ชิ้น</button>' +
+      (all ? '' : '<div class="muted" style="text-align:center">แตะงานให้ครบก่อน</div>') + '<button class="link" data-go="home">กลับหน้าแรก</button></div>', false, 'job');
+  }
+
+  // ---------- จอป้า: สุ่ม 3 ชิ้น ----------
+  function screenRandom() {
+    var J = S.job; S.randNeed = Math.max(1, Math.min(3, J.qty || 3));
+    var dots = ''; for (var i = 0; i < S.randNeed; i++) dots += '<div class="dot' + (i < S.randN ? ' ok' : '') + '">' + (i < S.randN ? '✓' : (i + 1)) + '</div>';
+    var fin = S.randN >= S.randNeed;
+    paint(bar(J.code + ' · สแกนสุ่ม', boxNo(J.j)) +
+      (fin ? '' : camBlock('หยิบ ' + S.randNeed + ' ชิ้นที่ติดป้ายแล้ว สแกนทีละชิ้น<br><span class="muted">สแกนชิ้นหนึ่งแล้วเปลี่ยนเป็นชิ้นใหม่</span>')),
+      '<div class="pad"><div class="dots">' + dots + '</div><div class="msg' + (fin ? ' allok' : '') + '">' + (fin ? 'ตรงครบ ' + S.randNeed + ' ชิ้น ✓ ป้ายถูกต้อง' : 'ตรงแล้ว ' + S.randN + ' ชิ้น · อีก ' + (S.randNeed - S.randN) + ' ชิ้น') + '</div></div>' +
+      (fin ? '<div class="foot"><button class="btn" data-go="count">ต่อไป: ยืนยันจำนวน</button></div>' : camFoot('<button class="link" data-go="job">กลับ</button>')), !fin, 'random');
+    if (!fin) camStart('random'); else camStop();
+  }
+  function onRandomScan(raw) {
+    var g = normG(raw), J = S.job;
+    post('check', { j: J.j, g: g || 'X000', raw: String(raw).slice(0, 60) }); // บันทึกเบื้องหลัง (ไม่ต้องรอ)
+    if (g && g === J.g) { beep(true); S.randN++; screenRandom(); return; }
+    camStop(); beep(false);
+    screenWrong({ g: g, code: g ? tail(g) : String(raw).slice(0, 20), name: '', known: true, j: J.j, random: true });
+  }
+
+  // ---------- จอแดง: ไม่ตรง ----------
+  function screenWrong(w) {
+    S.wrong = w;
+    var mine = S.job ? '<br>ลังของงานนี้: <b>' + esc(S.job.code) + '</b>' : '';
+    overlay('<div style="font-size:110px;line-height:1">✖</div><div class="big">ไม่ตรง<br>หยุดก่อนนะ</div>' +
+      '<div class="mid">' + (w.random ? 'ชิ้นนี้ป้ายไม่ตรงกับสินค้าในลัง' : 'ลังนี้ยังไม่ได้แจกให้วันนี้<br>หรือป้ายติดผิดสินค้า') + '</div>' +
+      '<div class="box">สแกนได้: <b>' + esc(w.code) + '</b> ' + esc(w.name || '') + mine + '</div>' +
+      '<div class="foot"><button class="btn white" data-go="wrongReport">แจ้งหัวหน้า</button><div>กดครั้งเดียว ถึงทราย · พี่ไอซ์ · พี่พร</div>' +
+      '<button class="link" data-go="wrongBack">ยังไม่แจ้ง · สแกนใหม่</button></div>', 'red');
+  }
+  function wrongReport() {
+    var w = S.wrong || {}, p = { type: 'สแกนไม่ตรง', qty: 1 };
+    if (w.j) p.j = w.j; else p.g = w.g;
+    if (!p.j && !p.g) { toast('อ่านป้ายไม่ได้ แจ้งหัวหน้าด้วยปากก่อน', true); return; }
+    call('issue', p, 'กำลังแจ้งหัวหน้า…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      toast('แจ้งหัวหน้าแล้ว · รอหัวหน้ามาดู');
+      S.wrong = null;
+      if (S.job && w.random) { S.randN = 0; screenJob(); } else screenHome();
+    });
+  }
+
+  // ---------- จอป้า: ยืนยันจำนวน ----------
+  function screenCount(mode) {
+    var J = S.job; camStop();
+    var mid;
+    if (mode === 'adjust') {
+      var d = S.count - J.qty;
+      mid = '<div class="pad" style="align-items:center"><div class="stepper"><button data-go="cMinus" aria-label="ลด">−</button><div class="n">' + S.count + '</div><button data-go="cPlus" aria-label="เพิ่ม">+</button></div>' +
+        '<div style="color:#6b3f00;font-size:18px">ต่างจากที่แจก ' + (d > 0 ? '+' : '') + d + ' ชิ้น' + (d ? ' · ระบบจะแจ้งหัวหน้า' : '') + '</div>' +
+        '<button class="btn" data-go="cSave">บันทึก ' + S.count + ' ชิ้น</button><button class="link" data-go="countAsk">กลับ</button></div>';
+    } else {
+      mid = '<div class="pad"><button class="btn big green" style="min-height:110px" data-go="cFull">ครบ ' + esc(J.qty) + ' ชิ้น</button><button class="btn warn" style="min-height:72px;font-size:24px" data-go="cShort">ไม่ครบ / เกิน</button></div>';
+    }
+    paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)),
+      '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div class="name">' + esc(J.name) + '<br><span class="muted">พี่พรแจก ' + esc(J.qty) + ' ชิ้น</span></div></div>' +
+      '<div class="h" style="font-size:26px;text-align:center">นับได้ครบ ' + esc(J.qty) + ' ชิ้นไหม</div></div>' + mid +
+      '<div class="foot"><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>', false, 'count-' + (mode || 'ask'));
+  }
+  function countSave(n) {
+    var J = S.job;
+    call('done', { j: J.j, counted: n }).then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      J.status = 'เสร็จ'; J.counted = n; LS.del('t_' + J.j);
+      var txt = r.already ? 'ลังนี้บันทึกไว้แล้ว' : (r.mismatch ? n + ' ชิ้น (แจก ' + J.qty + ') · แจ้งหัวหน้าแล้ว' : 'ครบ ' + n + ' ชิ้น · ลังนี้เสร็จแล้ว');
+      beep(true);
+      paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)), '<div class="pad"><div class="done"><b>บันทึกแล้ว</b>' + esc(txt) + '</div></div>' +
+        '<div class="foot"><button class="btn" data-go="home">สแกนลังถัดไป</button><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>');
+    });
+  }
+
+  // ---------- จอป้า: ของเสีย ----------
+  function screenDefect() {
+    var J = S.job, D = S.defect; camStop();
+    var kinds = (S.me.defects || []).map(function (k) { return '<button class="pick or' + (D.kind === k ? ' on' : '') + '" data-kind="' + esc(k) + '">' + esc(k) + '</button>'; }).join('');
+    var ready = D.kind && D.photo;
+    paint(bar(J.code + ' · แจ้งของเสีย', esc(S.me.name), 'orange'),
+      '<div class="pad"><div class="h">1. เป็นแบบไหน</div><div class="grid2">' + kinds + '</div>' +
+      '<div class="h">2. เสียกี่ชิ้น</div><div class="stepper"><button data-go="dMinus" aria-label="ลด">−</button><div class="n">' + D.n + '</div><button data-go="dPlus" aria-label="เพิ่ม">+</button></div>' +
+      '<div class="h">3. ถ่ายรูปของเสีย (ต้องมี)</div><div class="row"><button class="btn dark" data-go="shoot">📷 ' + (D.photo ? 'ถ่ายใหม่' : 'ถ่ายรูป') + '</button>' + (D.photo ? '<img class="thumb" src="' + D.photo + '" alt="รูปของเสีย">' : '') + '</div>' +
+      '<div class="muted">แยกชิ้นเสียใส่ตะกร้าแดง ไม่นับรวมในลัง</div></div>' +
+      '<div class="foot"><button class="btn" style="background:#b3261e" data-go="dSend"' + (ready ? '' : ' disabled') + '>ส่งแจ้งหัวหน้า</button>' +
+      (ready ? '' : '<div class="muted" style="text-align:center">' + (!D.kind ? 'เลือกแบบ' : '') + (!D.kind && !D.photo ? ' และ' : '') + (!D.photo ? 'ถ่ายรูป' : '') + 'ก่อน</div>') +
+      '<button class="link" data-go="defectBack">ยกเลิก</button></div>', false, 'defect');
+  }
+  /** ย่อรูปในเครื่องให้ ≤1.4MB (API รับ ≤1.5MB) */
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        try {
+          var side = 1280, q = 0.72, out = '';
+          for (var i = 0; i < 6; i++) {
+            var s = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight));
+            var c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            out = c.toDataURL('image/jpeg', q);
+            if ((out.length - 23) * 0.75 <= 1400000) break;
+            side = Math.round(side * 0.8); q = Math.max(0.5, q - 0.06);
+          }
+          URL.revokeObjectURL(u); ok(out);
+        } catch (e) { URL.revokeObjectURL(u); no(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(u); no(new Error('img')); };
+      im.src = u;
+    });
+  }
+  function defectSend() {
+    var D = S.defect, J = S.job;
+    call('issue', { type: 'ของเสีย', j: J.j, kind: D.kind, qty: D.n, photo: D.photo }, 'กำลังส่งรูป…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      S.defect = { kind: '', n: 1, photo: '' };
+      toast('แจ้งหัวหน้าแล้ว · แยกชิ้นเสียใส่ตะกร้าแดง');
+      S.afterDefect === 'count' ? screenCount() : screenJob();
+    });
+  }
+
+  // ---------- จอแจกงาน ----------
+  function assignedToday() { return LS.get('ad') === today() ? Number(LS.get('an') || 0) : 0; }
+  function screenAssignScan() {
+    S.prod = null; S.form = null;
+    paint(bar('แจกงาน QC · ' + (S.me.name || ''), 'แจกแล้ว ' + assignedToday() + ' ลัง', 'blue') + camBlock('สแกนป้ายสินค้าในลังที่จะแจก'),
+      camFoot('<button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'ascan');
+    camStart('assign');
+  }
+  function onAssignScan(raw) {
+    var g = normG(raw);
+    if (!g) { beep(false); toast('อ่านได้แต่ไม่ใช่ป้ายสินค้า ลองใหม่', true); return; }
+    return call('product', { g: g, raw: String(raw).slice(0, 60) }, 'กำลังดูสินค้า…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') { beep(false); toast(errText(r), true); } return; }
+      beep(true); camStop();
+      S.prod = r;
+      var tasks = (r.tasks && r.tasks.length) ? r.tasks.slice() : ['แปะบาร์โค้ด', 'QC'];
+      S.form = { to: '', qty: '', tasks: tasks, note: r.note || '', lot: '' };
+      screenAssignForm();
+    });
+  }
+  function readForm() {
+    if (!S.form) return;
+    var q = $('fqty'), n = $('fnote'), l = $('flot');
+    if (q) S.form.qty = q.value; if (n) S.form.note = n.value; if (l) S.form.lot = l.value;
+  }
+  function screenAssignForm() {
+    camStop();
+    var P = S.prod, F = S.form;
+    var all = S.me.people || [], qcp = all.filter(function (p) { return /QC/i.test(p.role || ''); });
+    var ppl = (qcp.length ? qcp : all).map(function (p) { return '<button class="pick' + (F.to === p.id ? ' on' : '') + '" data-to="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('');
+    var tasks = (S.me.tasks || []).map(function (t) { var on = F.tasks.indexOf(t) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-task="' + esc(t) + '">' + (on ? '✓ ' : '') + esc(t) + '</button>'; }).join('');
+    var ok = F.to && Number(F.qty) >= 1;
+    paint(bar('แจกงาน QC · ' + (S.me.name || ''), 'แจกแล้ว ' + assignedToday() + ' ลัง', 'blue'),
+      '<div class="pad"><div class="row">' + img(P.img, 'thumb', P.code) + '<div><div class="code" style="font-size:28px">' + esc(P.code) + '</div><div class="name">' + esc(P.name || '') + '</div>' +
+      (P.found ? '<div style="color:#1e6b3a;font-weight:700;font-size:15px">สแกนแล้ว ✓</div>' : '') + '</div></div>' +
+      (P.found ? '' : '<div class="yellow"><b>สินค้าใหม่ ยังไม่มีในระบบ</b> · แจกต่อได้ (ระบบใช้รหัส ' + esc(P.code) + ')</div>') +
+      '<div class="h">ล็อต <span class="muted">(สแกนป้าย PO ข้างลัง หรือพิมพ์)</span></div>' +
+      '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น เลข PO / ตู้ 12 ธ.ค."><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
+      '<div class="chips"><button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่แน่ใจ</button></div>' +
+      '<div class="h">1. ให้ใคร</div><div class="grid2">' + (ppl || '<div class="muted">ไม่มีรายชื่อ (แจ้งห้อง 06)</div>') + '</div>' +
+      '<div class="h">2. จำนวนชิ้น</div><div class="row" style="justify-content:center"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qMinus">−</button><input id="fqty" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + esc(F.qty) + '"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qPlus">+</button></div>' +
+      '<div class="h">3. งาน <span class="muted">(จำจากครั้งก่อนของสินค้านี้ · แก้ได้)</span></div><div class="chips">' + tasks + '</div>' +
+      '<div class="h">4. ข้อควรดู <span class="muted">(ไม่บังคับ)</span></div><input id="fnote" class="txt" maxlength="120" value="' + esc(F.note) + '"></div>' +
+      '<div class="foot"><button class="btn green" data-go="aSave" id="asave"' + (ok ? '' : ' disabled') + '>บันทึก แล้วสแกนลังถัดไป</button>' +
+      '<button class="link" data-go="assign">ยกเลิกลังนี้</button></div>', false, 'aform');
+  }
+  function refreshSave() { readForm(); var b = $('asave'); if (b) b.disabled = !(S.form.to && Number(S.form.qty) >= 1); }
+  function assignSave() {
+    readForm();
+    var F = S.form, P = S.prod, n = Math.floor(Number(F.qty));
+    if (!F.to) { toast('เลือกคนรับงานก่อน', true); return; }
+    if (!(n >= 1 && n <= 5000)) { toast('ใส่จำนวนชิ้น 1–5000', true); return; }
+    var who = (S.me.people || []).filter(function (p) { return p.id === F.to; })[0];
+    call('assign', { g: P.g, to: F.to, qty: n, tasks: F.tasks, note: F.note, lot: F.lot }).then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      if (!r.merged) { LS.set('an', String(assignedToday() + 1)); LS.set('ad', today()); }
+      toast((r.merged ? 'รวมกับงานเดิม → ' + r.qty + ' ชิ้น' : 'แจกแล้ว ' + n + ' ชิ้น') + ' · ' + (who ? who.name : ''));
+      screenAssignScan();
+    });
+  }
+  function screenLotScan() {
+    readForm();
+    paint(bar('สแกนป้าย PO ข้างลัง', '', 'blue') + camBlock('ส่องป้าย PO'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot');
+    camStart('lot');
+  }
+
+  var HANDLERS = {
+    test: function (raw, how) { testN++; beep(true); var el = $('testres'); if (el) { el.className = 'msg'; el.innerHTML = '✅ ' + esc(tail(normG(raw) || raw)) + '<br><span class="small">' + esc(raw) + ' · ' + how + ' · ครั้งที่ ' + testN + '</span>'; } },
+    box: onBoxScan,
+    random: onRandomScan,
+    assign: onAssignScan,
+    lot: function (raw) { beep(true); camStop(); S.form.lot = String(raw).replace(/\s+/g, ' ').trim().slice(0, 40); screenAssignForm(); }
+  };
+
+  // ---------- ปุ่ม ----------
+  var GO = {
+    reload: function () { location.reload(); },
+    camTest: screenCamTest,
+    back: function () { camStop(); S.key ? afterMe() : screenNoKey(); },
+    changePerson: function () { LS.del('p'); LS.del('pd'); S.me.name = ''; S.me.role = ''; screenPick(); },
+    menu: screenMenu,
+    home: screenHome,
+    refresh: screenHome,
+    assign: screenAssignScan,
+    labelPhoto: function () { $('labelpic').click(); },
+    closeFull: function () { var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove(); },
+    job: function () { camStop(); S.randN = 0; screenJob(); },
+    random: function () { S.randN = 0; screenRandom(); },
+    count: function () { screenCount(); },
+    countAsk: function () { screenCount(); },
+    cFull: function () { countSave(S.job.qty); },
+    cShort: function () { S.count = S.job.qty; screenCount('adjust'); },
+    cMinus: function () { S.count = Math.max(0, S.count - 1); screenCount('adjust'); },
+    cPlus: function () { S.count = Math.min(5000, S.count + 1); screenCount('adjust'); },
+    cSave: function () { countSave(S.count); },
+    defect: function () { S.afterDefect = document.querySelector('[data-go="cFull"],[data-go="cSave"]') ? 'count' : 'job'; S.defect = { kind: '', n: 1, photo: '' }; screenDefect(); },
+    defectBack: function () { S.afterDefect === 'count' ? screenCount() : screenJob(); },
+    dMinus: function () { S.defect.n = Math.max(1, S.defect.n - 1); screenDefect(); },
+    dPlus: function () { S.defect.n = Math.min(5000, S.defect.n + 1); screenDefect(); },
+    shoot: function () { $('photo').click(); },
+    dSend: defectSend,
+    wrongReport: wrongReport,
+    wrongBack: function () { var w = S.wrong || {}; S.wrong = null; if (S.job && w.random) { S.randN = 0; screenRandom(); } else screenHome(); },
+    lotScan: screenLotScan,
+    lotBack: function () { camStop(); screenAssignForm(); },
+    lotUnsure: function () { readForm(); S.form.lot = S.form.lot === 'ไม่แน่ใจ' ? '' : 'ไม่แน่ใจ'; screenAssignForm(); },
+    qMinus: function () { readForm(); S.form.qty = String(Math.max(1, (Number(S.form.qty) || 1) - 1)); screenAssignForm(); },
+    qPlus: function () { readForm(); S.form.qty = String(Math.min(5000, (Number(S.form.qty) || 0) + 1)); screenAssignForm(); },
+    aSave: assignSave
+  };
+
+  document.addEventListener('click', function (ev) {
+    audio();
+    var t = ev.target.closest('button'); if (!t || t.disabled || S.calling) return;
+    if (t.dataset.go && GO[t.dataset.go]) return GO[t.dataset.go]();
+    if (t.dataset.pid) return choosePerson(t.dataset.pid);
+    if (t.dataset.tick) { var k = t.dataset.tick; S.ticks[k] = !S.ticks[k]; saveTicks(); return screenJob(); }
+    if (t.dataset.kind) { S.defect.kind = t.dataset.kind; return screenDefect(); }
+    if (t.dataset.to) { readForm(); S.form.to = t.dataset.to; return screenAssignForm(); }
+    if (t.dataset.task) { readForm(); var a = S.form.tasks, i = a.indexOf(t.dataset.task); if (i >= 0) a.splice(i, 1); else a.push(t.dataset.task); return screenAssignForm(); }
+  });
+  document.addEventListener('error', function (ev) { var t = ev.target; if (t && t.tagName === 'IMG') { t.removeAttribute('alt'); t.style.visibility = 'hidden'; } }, true);
+  document.addEventListener('input', function (ev) { if (ev.target && (ev.target.id === 'fqty')) refreshSave(); });
+  $('labelpic').addEventListener('change', function () { fromPhoto(this); });
+  $('photo').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    busy(true, 'กำลังย่อรูป…');
+    shrink(f).then(function (d) { busy(false); S.defect.photo = d; screenDefect(); })
+      .catch(function () { busy(false); toast('ใช้รูปนี้ไม่ได้ ลองถ่ายใหม่', true); });
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && camOn) { var m = S.camMode; camStop().then(function () { S.camMode = m; S.resumeCam = m; }); } else if (!document.hidden && S.resumeCam) { var r = S.resumeCam; S.resumeCam = ''; if ($('camwrap').className === 'on') camStart(r); } });
+
+  // ให้ห้อง 06 ทดสอบจำลองได้ (เหมือนสแกนจริง · ไม่ข้ามรหัส)
+  window.QC = { scan: function (t) { S.lastScan = ''; onScan(String(t), 'ทดสอบ'); }, state: function () { return { screen: S.camMode, job: S.job && S.job.j, me: S.me && S.me.name }; } };
+
+  if (!window.Html5Qrcode) { paint(bar('งาน QC', ''), '<div class="pad"><div class="note">โหลดตัวอ่านบาร์โค้ดไม่สำเร็จ ลองเปิดใหม่</div></div><div class="foot"><button class="btn" data-go="reload">เปิดใหม่</button></div>'); return; }
+  boot();
+})();
