@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.2';
+  var VER = 'web-v1.2.1';
   var SHOW_LOT = false; // รุ้งเคาะ 17/12: ซ่อนช่องล็อตจนกว่าจะมีป้าย PO ข้างลัง
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -70,7 +70,7 @@
     role: 'ชื่อนี้ไม่มีสิทธิ์แจกงาน', g: 'อ่านป้ายไม่ได้ ลองสแกนใหม่', to: 'ไม่พบชื่อคนรับงาน', qty: 'จำนวนไม่ถูกต้อง',
     input: 'ข้อมูลไม่ครบ ลองใหม่', job: 'ไม่พบงานนี้ (อาจเป็นงานของคนอื่น)', kind: 'เลือกแบบของเสียก่อน',
     photo: 'รูปใช้ไม่ได้ ลองถ่ายใหม่', type: 'ชนิดเรื่องไม่ถูกต้อง', busy: 'ระบบยุ่งอยู่ ลองอีกครั้ง', server: 'ระบบขัดข้อง ลองอีกครั้ง (ถ้าซ้ำแจ้งทราย)',
-    net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: '',
+    net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: 'รอสักครู่ ระบบกำลังทำงาน แล้วกดอีกครั้ง',
     used: 'ปุ่มนี้ใช้ไปแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง', expired: 'ปุ่มนี้หมดเวลาแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
     link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง'
   };
@@ -384,16 +384,17 @@
     overlay('<div style="font-size:110px;line-height:1">✖</div><div class="big">ไม่ตรง<br>หยุดก่อนนะ</div>' +
       '<div class="mid">' + (w.random ? 'ชิ้นนี้ป้ายไม่ตรงกับสินค้าในลัง' : 'ลังนี้ยังไม่ได้แจกให้วันนี้<br>หรือป้ายติดผิดสินค้า') + '</div>' +
       '<div class="box">สแกนได้: <b>' + esc(w.code) + '</b> ' + esc(w.name || '') + mine + '</div>' +
-      '<div class="foot"><button class="btn white" data-go="wrongReport">แจ้งหัวหน้า</button><div>กดครั้งเดียว ถึงทราย · พี่ไอซ์ · พี่พร</div>' +
-      '<button class="link" data-go="wrongBack">ยังไม่แจ้ง · สแกนใหม่</button></div>', 'red');
+      '<div class="foot"><button class="btn white" data-go="wrongReport">แจ้งหัวหน้า</button><div>กดแล้วรอขึ้นแถบเขียว · แล้วเรียกหัวหน้ามาดูด้วยนะ</div>' +
+      '<div style="height:56px"></div><button class="link" data-go="wrongBack">✕ ไม่แจ้ง · กลับไปสแกนใหม่</button></div>', 'red');
   }
   function wrongReport() {
+    if (S.calling) { toast('รอสักครู่ ระบบกำลังทำงาน แล้วกดอีกครั้ง', true); return; }
     var w = S.wrong || {}, p = { type: 'สแกนไม่ตรง', qty: 1 };
     if (w.j) p.j = w.j; else p.g = w.g;
     if (!p.j && !p.g) { toast('อ่านป้ายไม่ได้ แจ้งหัวหน้าด้วยปากก่อน', true); return; }
     call('issue', p, 'กำลังแจ้งหัวหน้า…').then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
-      toast('แจ้งหัวหน้าแล้ว · รอหัวหน้ามาดู');
+      toast('บันทึกแล้ว ✓ เรียกหัวหน้ามาดูด้วยนะ');
       S.wrong = null;
       if (S.job && w.random) { S.randN = 0; screenJob(); } else screenHome();
     });
@@ -406,7 +407,7 @@
     if (mode === 'adjust') {
       var d = S.count - J.qty;
       mid = '<div class="pad" style="align-items:center"><div class="stepper"><button data-go="cMinus" aria-label="ลด">−</button><div class="n">' + S.count + '</div><button data-go="cPlus" aria-label="เพิ่ม">+</button></div>' +
-        '<div style="color:#6b3f00;font-size:18px">ต่างจากที่แจก ' + (d > 0 ? '+' : '') + d + ' ชิ้น' + (d ? ' · ระบบจะแจ้งหัวหน้า' : '') + '</div>' +
+        '<div style="color:#6b3f00;font-size:18px">ต่างจากที่แจก ' + (d > 0 ? '+' : '') + d + ' ชิ้น' + (d ? ' · ระบบบันทึกไว้ บอกหัวหน้าด้วย' : '') + '</div>' +
         '<button class="btn" data-go="cSave">บันทึก ' + S.count + ' ชิ้น</button><button class="link" data-go="countAsk">กลับ</button></div>';
     } else {
       mid = '<div class="pad"><button class="btn big green" style="min-height:110px" data-go="cFull">ครบ ' + esc(J.qty) + ' ชิ้น</button><button class="btn warn" style="min-height:72px;font-size:24px" data-go="cShort">ไม่ครบ / เกิน</button></div>';
@@ -421,7 +422,7 @@
     call('done', { j: J.j, counted: n }).then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
       J.status = 'เสร็จ'; J.counted = n; LS.del('t_' + J.j);
-      var txt = r.already ? 'ลังนี้บันทึกไว้แล้ว' : (r.mismatch ? n + ' ชิ้น (แจก ' + J.qty + ') · แจ้งหัวหน้าแล้ว' : 'ครบ ' + n + ' ชิ้น · ลังนี้เสร็จแล้ว');
+      var txt = r.already ? 'ลังนี้บันทึกไว้แล้ว' : (r.mismatch ? n + ' ชิ้น (แจก ' + J.qty + ') · บันทึกแล้ว บอกหัวหน้าด้วยนะ' : 'ครบ ' + n + ' ชิ้น · ลังนี้เสร็จแล้ว');
       beep(true);
       paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)), '<div class="pad"><div class="done"><b>บันทึกแล้ว</b>' + esc(txt) + '</div></div>' +
         '<div class="foot"><button class="btn" data-go="home">สแกนลังถัดไป</button><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>');
@@ -469,7 +470,7 @@
     call('issue', { type: 'ของเสีย', j: J.j, kind: D.kind, qty: D.n, photo: D.photo }, 'กำลังส่งรูป…').then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
       S.defect = { kind: '', n: 1, photo: '' };
-      toast('แจ้งหัวหน้าแล้ว · แยกชิ้นเสียใส่ตะกร้าแดง');
+      toast('บันทึกแล้ว ✓ แยกชิ้นเสียใส่ตะกร้าแดง · บอกหัวหน้าด้วยนะ');
       S.afterDefect === 'count' ? screenCount() : screenJob();
     });
   }
