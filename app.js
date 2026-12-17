@@ -1,11 +1,13 @@
-/* งาน QC รายลัง · หน้าเว็บ v1 (ห้อง 06 · 17/12/69)
+/* งาน QC รายลัง · หน้าเว็บ v1.1 (ห้อง 06 · 17/12/69 · v1.1: ปืนยิงบาร์โค้ด + ปิด/เปิดกล้อง (คอม) · ซ่อนช่องล็อต · ไอคอนหน้าจอ)
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
  */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1';
+  var VER = 'web-v1.1';
+  var SHOW_LOT = false; // รุ้งเคาะ 17/12: ซ่อนช่องล็อตจนกว่าจะมีป้าย PO ข้างลัง
+  var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
   var LS = {
     get: function (k) { try { return localStorage.getItem('qc_' + k); } catch (e) { return null; } },
@@ -45,10 +47,10 @@
   var lastScr = '';
   function paint(top, bottom, cam, name) {
     var keep = name && name === lastScr, y = window.scrollY; lastScr = name || '';
-    if (!cam) camStop();
+    if (!cam) { camStop(); S.camScreen = null; }
     $('top').innerHTML = top || ''; $('bottom').innerHTML = bottom || '';
     var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove();
-    $('camwrap').className = cam ? 'on' : '';
+    $('camwrap').className = (cam && camPref() === 'on') ? 'on' : '';
     window.scrollTo(0, keep ? y : 0);
   }
   function overlay(html, cls) { var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove(); var d = document.createElement('div'); d.className = 'full ' + cls; d.innerHTML = html; document.body.appendChild(d); }
@@ -102,8 +104,10 @@
     if (!qr) qr = new Html5Qrcode('reader', { formatsToSupport: formats(), experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
     return qr;
   }
+  function camPref() { var v = LS.get('cam'); return v ? v : (TOUCH ? 'on' : 'off'); }
   function camStart(mode) {
     S.camMode = mode;
+    if (camPref() === 'off') { $('camwrap').className = ''; return Promise.resolve(false); }
     if (stopP) return stopP.then(function () { return S.camMode === mode ? camStart(mode) : false; });
     if (camOn || camStarting) return Promise.resolve(true);
     camStarting = true;
@@ -150,11 +154,45 @@
     if (camOn) camStop().then(go); else (stopP || Promise.resolve()).then(go);
   }
   function camBlock(hint) {
-    return '<div class="pad" style="padding-bottom:4px"><div class="h">' + hint + '</div><div id="camerr" class="muted">ส่องป้ายให้อยู่ในกรอบ · ถ้ากล้องขึ้นถามให้กด "อนุญาต"</div></div>';
+    var sub = camPref() === 'on' ? 'ส่องป้ายให้อยู่ในกรอบ · ถ้ากล้องขึ้นถามให้กด "อนุญาต"' + (TOUCH ? '' : ' · ยิงปืนบาร์โค้ดได้ด้วย') : '🔫 ยิงปืนบาร์โค้ดที่ป้ายได้เลย (กล้องปิดอยู่)';
+    return '<div class="pad" style="padding-bottom:4px"><div class="h">' + hint + '</div><div id="camerr" class="muted">' + sub + '</div></div>';
   }
   function camFoot(extra) {
-    return '<div class="foot"><button class="btn dark" data-go="labelPhoto">📸 ถ่ายรูปป้ายแทน</button>' + (extra || '') + '</div>';
+    var t = TOUCH ? '<button class="btn dark" data-go="labelPhoto">📸 ถ่ายรูปป้ายแทน</button>' : '';
+    if (!TOUCH || camPref() === 'off') t += '<button class="btn line" data-go="camToggle">' + (camPref() === 'on' ? '🔫 ใช้ปืนยิงอย่างเดียว (ปิดกล้อง)' : '📷 เปิดกล้อง') + '</button>';
+    return '<div class="foot">' + t + (extra || '') + '</div>';
   }
+  /** ปืนยิงบาร์โค้ด (เสียบ USB/บลูทูธ · พิมพ์เร็วแล้วกด Enter) · อ่านจากปุ่มจริง (e.code) จึงไม่เพี้ยนเมื่อคีย์บอร์ดเป็นภาษาไทย */
+  var GUN = { buf: '', t0: 0, last: 0, el: null, val: '' };
+  function gunChar(e) {
+    var c = e.code || '';
+    if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+    if (/^Digit[0-9]$/.test(c)) return c.slice(5);
+    if (/^Numpad[0-9]$/.test(c)) return c.slice(6);
+    return { Minus: '-', NumpadSubtract: '-', Slash: '/', NumpadDivide: '/', Period: '.', NumpadDecimal: '.', Space: ' ' }[c] || null;
+  }
+  document.addEventListener('keydown', function (e) {
+    var now = Date.now();
+    if (e.key === 'Enter' || e.key === 'Tab' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+      var n = GUN.buf.length, fast = n >= 4 && now - GUN.last < 120 && (GUN.last - GUN.t0) / Math.max(1, n - 1) < 45;
+      var code = GUN.buf; GUN.buf = '';
+      if (!fast) return;
+      e.preventDefault(); e.stopPropagation();
+      if (GUN.el) { GUN.el.value = GUN.val; GUN.el.blur(); }
+      if (S.calling) return;
+      if (!S.camMode) { beep(false); toast($('asave') ? 'กด "บันทึก" ลังนี้ก่อน แล้วค่อยยิงลังถัดไป' : 'ยังไม่อยู่หน้าสแกน', true); return; }
+      S.lastScan = ''; onScan(code, 'ปืน');
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) { GUN.buf = ''; return; }
+    var ch = gunChar(e);
+    if (ch === null) { if (!/Shift|CapsLock/.test(e.key)) GUN.buf = ''; return; }
+    if (!GUN.buf || now - GUN.last > 80) {
+      var a = document.activeElement;
+      GUN.buf = ''; GUN.t0 = now; GUN.el = (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) ? a : null; GUN.val = GUN.el ? GUN.el.value : '';
+    }
+    GUN.buf += ch; GUN.last = now;
+  }, true);
 
   // ---------- เริ่ม ----------
   function readKeyFromUrl() {
@@ -201,7 +239,7 @@
   var testN = 0;
   function screenCamTest() {
     paint(bar('ทดสอบสแกนป้าย', '<span class="small" style="color:#fff">ไม่บันทึกอะไร</span>') + camBlock('📷 ส่องป้ายสินค้า'),
-      '<div class="pad"><div id="testres" class="msg" style="background:#f3f5f8;color:#1b1b1b">รอสแกน…</div><div class="small">เครื่อง: ' + esc(navigator.userAgent.slice(0, 120)) + '</div></div>' + camFoot('<button class="btn line" data-go="back">กลับ</button>'), true, 'test');
+      '<div class="pad"><div id="testres" class="msg" style="background:#f3f5f8;color:#1b1b1b">รอสแกน…</div><div class="small">เครื่อง: ' + esc(navigator.userAgent.slice(0, 120)) + '</div></div>' + camFoot('<button class="btn line" data-go="back">กลับ</button>'), true, 'test'); S.camScreen = screenCamTest;
     camStart('test');
   }
 
@@ -234,7 +272,7 @@
   function screenHome() {
     S.job = null;
     paint(bar('งาน QC', whoRight()) + camBlock('สแกนป้ายสินค้าในลัง เพื่อเริ่มลังใหม่'), '<div class="pad"><div id="jobs" class="muted">กำลังโหลดงานวันนี้…</div></div>' +
-      camFoot(isBoss() ? '<button class="btn line" data-go="menu">กลับเมนู</button>' : '<button class="btn line" data-go="refresh">โหลดงานใหม่</button>'), true, 'home');
+      camFoot(isBoss() ? '<button class="btn line" data-go="menu">กลับเมนู</button>' : '<button class="btn line" data-go="refresh">โหลดงานใหม่</button>'), true, 'home'); S.camScreen = screenHome;
     camStart('box');
     post('mytasks', {}).then(function (r) {
       var el = $('jobs'); if (!el) return;
@@ -298,7 +336,7 @@
     paint(bar(J.code + ' · สแกนสุ่ม', boxNo(J.j)) +
       (fin ? '' : camBlock('หยิบ ' + S.randNeed + ' ชิ้นที่ติดป้ายแล้ว สแกนทีละชิ้น<br><span class="muted">สแกนชิ้นหนึ่งแล้วเปลี่ยนเป็นชิ้นใหม่</span>')),
       '<div class="pad"><div class="dots">' + dots + '</div><div class="msg' + (fin ? ' allok' : '') + '">' + (fin ? 'ตรงครบ ' + S.randNeed + ' ชิ้น ✓ ป้ายถูกต้อง' : 'ตรงแล้ว ' + S.randN + ' ชิ้น · อีก ' + (S.randNeed - S.randN) + ' ชิ้น') + '</div></div>' +
-      (fin ? '<div class="foot"><button class="btn" data-go="count">ต่อไป: ยืนยันจำนวน</button></div>' : camFoot('<button class="link" data-go="job">กลับ</button>')), !fin, 'random');
+      (fin ? '<div class="foot"><button class="btn" data-go="count">ต่อไป: ยืนยันจำนวน</button></div>' : camFoot('<button class="link" data-go="job">กลับ</button>')), !fin, 'random'); S.camScreen = screenRandom;
     if (!fin) camStart('random'); else camStop();
   }
   function onRandomScan(raw) {
@@ -411,7 +449,7 @@
   function screenAssignScan() {
     S.prod = null; S.form = null;
     paint(bar('แจกงาน QC · ' + (S.me.name || ''), 'แจกแล้ว ' + assignedToday() + ' ลัง', 'blue') + camBlock('สแกนป้ายสินค้าในลังที่จะแจก'),
-      camFoot('<button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'ascan');
+      camFoot('<button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'ascan'); S.camScreen = screenAssignScan;
     camStart('assign');
   }
   function onAssignScan(raw) {
@@ -442,9 +480,9 @@
       '<div class="pad"><div class="row">' + img(P.img, 'thumb', P.code) + '<div><div class="code" style="font-size:28px">' + esc(P.code) + '</div><div class="name">' + esc(P.name || '') + '</div>' +
       (P.found ? '<div style="color:#1e6b3a;font-weight:700;font-size:15px">สแกนแล้ว ✓</div>' : '') + '</div></div>' +
       (P.found ? '' : '<div class="yellow"><b>สินค้าใหม่ ยังไม่มีในระบบ</b> · แจกต่อได้ (ระบบใช้รหัส ' + esc(P.code) + ')</div>') +
-      '<div class="h">ล็อต <span class="muted">(สแกนป้าย PO ข้างลัง หรือพิมพ์)</span></div>' +
+      (!SHOW_LOT ? '' : '<div class="h">ล็อต <span class="muted">(สแกนป้าย PO ข้างลัง หรือพิมพ์)</span></div>' +
       '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น เลข PO / ตู้ 12 ธ.ค."><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
-      '<div class="chips"><button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่แน่ใจ</button></div>' +
+      '<div class="chips"><button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่แน่ใจ</button></div>') +
       '<div class="h">1. ให้ใคร</div><div class="grid2">' + (ppl || '<div class="muted">ไม่มีรายชื่อ (แจ้งห้อง 06)</div>') + '</div>' +
       '<div class="h">2. จำนวนชิ้น</div><div class="row" style="justify-content:center"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qMinus">−</button><input id="fqty" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + esc(F.qty) + '"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qPlus">+</button></div>' +
       '<div class="h">3. งาน <span class="muted">(จำจากครั้งก่อนของสินค้านี้ · แก้ได้)</span></div><div class="chips">' + tasks + '</div>' +
@@ -468,7 +506,7 @@
   }
   function screenLotScan() {
     readForm();
-    paint(bar('สแกนป้าย PO ข้างลัง', '', 'blue') + camBlock('ส่องป้าย PO'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot');
+    paint(bar('สแกนป้าย PO ข้างลัง', '', 'blue') + camBlock('ส่องป้าย PO'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot'); S.camScreen = screenLotScan;
     camStart('lot');
   }
 
@@ -491,6 +529,11 @@
     refresh: screenHome,
     assign: screenAssignScan,
     labelPhoto: function () { $('labelpic').click(); },
+    camToggle: function () {
+      var on = camPref() === 'on'; LS.set('cam', on ? 'off' : 'on');
+      var m = S.camMode, f = S.camScreen;
+      (on ? camStop() : Promise.resolve()).then(function () { if (f) f(); else if (m) camStart(m); });
+    },
     closeFull: function () { var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove(); },
     job: function () { camStop(); S.randN = 0; screenJob(); },
     random: function () { S.randN = 0; screenRandom(); },
