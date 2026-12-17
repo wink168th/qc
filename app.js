@@ -1,11 +1,12 @@
-/* งาน QC รายลัง · หน้าเว็บ v1.1 (ห้อง 06 · 17/12/69 · v1.1: ปืนยิงบาร์โค้ด + ปิด/เปิดกล้อง (คอม) · ซ่อนช่องล็อต · ไอคอนหน้าจอ)
+/* งาน QC รายลัง · หน้าเว็บ v1.2 (ห้อง 06 · 17/12/69 · v1.1: ปืนยิงบาร์โค้ด + ปิด/เปิดกล้อง (คอม) · ซ่อนช่องล็อต · ไอคอนหน้าจอ
+ *   v1.2: ลิงก์เปิดครั้งเดียวจากปุ่ม "งาน QC" ในน้องวิ๊ง (#t=) → แลกเป็นรหัสเครื่อง · รายชื่อเรียงทีม QC ก่อน แล้ว "มาช่วย")
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
  */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.1';
+  var VER = 'web-v1.2';
   var SHOW_LOT = false; // รุ้งเคาะ 17/12: ซ่อนช่องล็อตจนกว่าจะมีป้าย PO ข้างลัง
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -69,7 +70,9 @@
     role: 'ชื่อนี้ไม่มีสิทธิ์แจกงาน', g: 'อ่านป้ายไม่ได้ ลองสแกนใหม่', to: 'ไม่พบชื่อคนรับงาน', qty: 'จำนวนไม่ถูกต้อง',
     input: 'ข้อมูลไม่ครบ ลองใหม่', job: 'ไม่พบงานนี้ (อาจเป็นงานของคนอื่น)', kind: 'เลือกแบบของเสียก่อน',
     photo: 'รูปใช้ไม่ได้ ลองถ่ายใหม่', type: 'ชนิดเรื่องไม่ถูกต้อง', busy: 'ระบบยุ่งอยู่ ลองอีกครั้ง', server: 'ระบบขัดข้อง ลองอีกครั้ง (ถ้าซ้ำแจ้งทราย)',
-    net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: ''
+    net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: '',
+    used: 'ปุ่มนี้ใช้ไปแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง', expired: 'ปุ่มนี้หมดเวลาแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
+    link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง'
   };
   function post(a, p) {
     var body = { a: a, k: S.key, v: VER };
@@ -199,8 +202,10 @@
     var k = null;
     var h = location.hash.replace(/^#/, ''), hp = new URLSearchParams(h), sp = new URLSearchParams(location.search);
     if (hp.get('k')) k = hp.get('k'); else if (sp.get('k')) k = sp.get('k');
-    if (h || sp.get('k')) {
-      sp.delete('k');
+    var t = hp.get('t') || sp.get('t');
+    S.openT = (t && /^[A-Za-z0-9]{32,64}$/.test(t)) ? t : null;
+    if (h || sp.get('k') || sp.get('t')) {
+      sp.delete('k'); sp.delete('t');
       var q = sp.toString();
       try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '')); } catch (e) {}
     }
@@ -209,8 +214,24 @@
   function boot() {
     var k = readKeyFromUrl();
     if (k) { LS.set('k', k); LS.del('p'); LS.del('pd'); }
+    if (S.openT) return openWithLink(S.openT);
     S.key = LS.get('k');
     if (!S.key) return screenNoKey();
+    startMe();
+  }
+  /** v1.2: ลิงก์จากปุ่มในน้องวิ๊ง → แลกเป็นรหัสเครื่อง (ครั้งเดียว) */
+  function openWithLink(t) {
+    S.openT = null;
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="h">กำลังเปิด…</div></div>');
+    call('activate', { t: t }, 'กำลังเปิด…').then(function (r) {
+      if (r.ok && r.k) { LS.set('k', r.k); LS.del('p'); LS.del('pd'); S.key = r.k; return startMe(); }
+      S.key = LS.get('k');
+      if (S.key && (r.err === 'used' || r.err === 'expired')) return startMe();   // เครื่องนี้เคยเปิดแล้ว → ใช้รหัสเดิม
+      if (r.err === 'net' || r.err === 'server' || r.err === 'busy') { S.retry = function () { openWithLink(t); }; return screenRetry(r); }
+      paint(bar('งาน QC', ''), '<div class="pad"><div class="note">' + errText(r) + '</div><div class="muted">ถ้าไม่มีปุ่ม "📦 งาน QC" ในเมนู บอกทรายนะคะ</div></div>');
+    });
+  }
+  function startMe() {
     paint(bar('งาน QC', ''), '<div class="pad"><div class="h">กำลังเปิด…</div></div>');
     call('me', {}, 'กำลังเปิด…').then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') screenRetry(r); return; }
@@ -229,10 +250,10 @@
   }
   function screenBadKey() {
     camStop();
-    paint(bar('งาน QC', ''), '<div class="pad"><div class="note">ลิงก์นี้ใช้ไม่ได้แล้ว<br>ขอลิงก์ใหม่จากทราย ทาง LINE</div></div><div class="foot"><button class="btn line" data-go="camTest">ทดสอบกล้องอย่างเดียว</button></div>');
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="note">เครื่องนี้ยังเปิดงานไม่ได้<br>กดปุ่ม "📦 งาน QC" ในเมนูน้องวิ๊ง<br><span style="font-size:16px">(ถ้าไม่มีปุ่ม บอกทราย)</span></div></div><div class="foot"><button class="btn line" data-go="camTest">ทดสอบกล้องอย่างเดียว</button></div>');
   }
   function screenNoKey() {
-    paint(bar('งาน QC', ''), '<div class="pad"><div class="yellow">ลิงก์นี้ยังไม่มีรหัสส่วนตัว · <b>ใช้ทดสอบกล้องได้อย่างเดียว</b><br>จะเริ่มงาน QC ให้เปิดลิงก์ส่วนตัวที่ได้จากทราย/น้องวิ๊ง</div></div><div class="foot"><button class="btn green" data-go="camTest">▶ ทดสอบสแกนป้าย</button></div>');
+    paint(bar('งาน QC', ''), '<div class="pad"><div class="yellow">ลิงก์นี้ยังไม่มีรหัสส่วนตัว · <b>ใช้ทดสอบกล้องได้อย่างเดียว</b><br>จะเริ่มงาน QC ให้กดปุ่ม "📦 งาน QC" ในเมนูน้องวิ๊ง</div></div><div class="foot"><button class="btn green" data-go="camTest">▶ ทดสอบสแกนป้าย</button></div>');
   }
 
   // ---------- โหมดทดสอบกล้อง (ไม่มีรหัส · ไม่ส่งอะไร) ----------
@@ -244,10 +265,19 @@
   }
 
   // ---------- มือถือกลาง: เลือกชื่อ ----------
+  /** รายชื่อ: ทีม QC ก่อน แล้ว "มาช่วย" (คนทีมอื่น) */
+  function peopleGrid(attr, sel, cls) {
+    var all = S.me.people || [], qc = [], other = [];
+    all.forEach(function (p) { (/QC/i.test(p.role || '') ? qc : other).push(p); });
+    var btn = function (p) { return '<button class="pick' + (cls || '') + (sel === p.id ? ' on' : '') + '" data-' + attr + '="' + esc(p.id) + '">' + esc(p.name) + '</button>'; };
+    if (!all.length) return '<div class="muted">ยังไม่มีรายชื่อ (แจ้งทราย)</div>';
+    var h = '<div class="grid2">' + (qc.length ? qc : other).map(btn).join('') + '</div>';
+    if (qc.length && other.length) h += '<div class="h" style="font-size:17px;color:#4a5560">มาช่วย</div><div class="grid2">' + other.map(btn).join('') + '</div>';
+    return h;
+  }
   function screenPick() {
     S.pid = null;
-    var ppl = (S.me.people || []).map(function (p) { return '<button class="pick" data-pid="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('');
-    paint(bar('งาน QC · ' + (S.me.device || 'มือถือกลาง'), ''), '<div class="pad"><div class="h" style="font-size:26px">ใครใช้เครื่องนี้ตอนนี้</div><div class="grid2">' + (ppl || '<div class="muted">ยังไม่มีรายชื่อ (แจ้งทราย)</div>') + '</div></div>');
+    paint(bar('งาน QC · ' + (S.me.device || 'มือถือกลาง'), ''), '<div class="pad"><div class="h" style="font-size:26px">ใครใช้เครื่องนี้ตอนนี้</div>' + peopleGrid('pid', '') + '</div>');
   }
   function choosePerson(pid) {
     var p = (S.me.people || []).filter(function (x) { return x.id === pid; })[0];
@@ -472,8 +502,7 @@
   function screenAssignForm() {
     camStop();
     var P = S.prod, F = S.form;
-    var all = S.me.people || [], qcp = all.filter(function (p) { return /QC/i.test(p.role || ''); });
-    var ppl = (qcp.length ? qcp : all).map(function (p) { return '<button class="pick' + (F.to === p.id ? ' on' : '') + '" data-to="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('');
+    var ppl = peopleGrid('to', F.to);
     var tasks = (S.me.tasks || []).map(function (t) { var on = F.tasks.indexOf(t) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-task="' + esc(t) + '">' + (on ? '✓ ' : '') + esc(t) + '</button>'; }).join('');
     var ok = F.to && Number(F.qty) >= 1;
     paint(bar('แจกงาน QC · ' + (S.me.name || ''), 'แจกแล้ว ' + assignedToday() + ' ลัง', 'blue'),
@@ -483,7 +512,7 @@
       (!SHOW_LOT ? '' : '<div class="h">ล็อต <span class="muted">(สแกนป้าย PO ข้างลัง หรือพิมพ์)</span></div>' +
       '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น เลข PO / ตู้ 12 ธ.ค."><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
       '<div class="chips"><button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่แน่ใจ</button></div>') +
-      '<div class="h">1. ให้ใคร</div><div class="grid2">' + (ppl || '<div class="muted">ไม่มีรายชื่อ (แจ้งห้อง 06)</div>') + '</div>' +
+      '<div class="h">1. ให้ใคร</div>' + ppl +
       '<div class="h">2. จำนวนชิ้น</div><div class="row" style="justify-content:center"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qMinus">−</button><input id="fqty" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + esc(F.qty) + '"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qPlus">+</button></div>' +
       '<div class="h">3. งาน <span class="muted">(จำจากครั้งก่อนของสินค้านี้ · แก้ได้)</span></div><div class="chips">' + tasks + '</div>' +
       '<div class="h">4. ข้อควรดู <span class="muted">(ไม่บังคับ)</span></div><input id="fnote" class="txt" maxlength="120" value="' + esc(F.note) + '"></div>' +
@@ -520,7 +549,7 @@
 
   // ---------- ปุ่ม ----------
   var GO = {
-    reload: function () { location.reload(); },
+    reload: function () { var f = S.retry; S.retry = null; if (f) f(); else location.reload(); },
     camTest: screenCamTest,
     back: function () { camStop(); S.key ? afterMe() : screenNoKey(); },
     changePerson: function () { LS.del('p'); LS.del('pd'); S.me.name = ''; S.me.role = ''; screenPick(); },
