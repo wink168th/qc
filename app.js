@@ -1,5 +1,7 @@
 /* งาน QC รายลัง · หน้าเว็บ v1.2 (ห้อง 06 · 17/12/69 · v1.1: ปืนยิงบาร์โค้ด + ปิด/เปิดกล้อง (คอม) · ซ่อนช่องล็อต · ไอคอนหน้าจอ
  *   v1.3 (18/12/69 · K-46 ข้อ 5 · รุ้งเคาะ 13:39): เปิดช่อง "เลข PO" ในหน้าแจกงาน · สแกน QR/บาร์โค้ดใบสั่งซื้อ A4 (กล้อง/ปืน/รูป) · ป้ายสินค้า ≠ PO · ปุ่ม "PO เดิม" (ลังถัดไป PO เดียวกัน)
+ *   v1.4 (18/12/69 · ไอซ์ตอบ K-46 · รุ้งเคาะ 17:16): คนแจกงาน "✏️ แก้จำนวน" ลังที่แจกวันนี้ยังไม่เสร็จ · ป้าเริ่มแล้ว = ถาม [ตอนแจกใส่จำนวนผิด] / [ของในลังไม่ครบ/เกินจริง]
+ *        จอป้า: เข้าขั้นนับดึงจำนวนล่าสุด + ส่ง shown ตอนบันทึก · ถูกแก้ระหว่างนับ = ป้ายเหลืองให้นับใหม่ · "พี่พรแจก" → ชื่อคนแจกจริง
  *   v1.2: ลิงก์เปิดครั้งเดียวจากปุ่ม "งาน QC" ในน้องวิ๊ง (#t=) → แลกเป็นรหัสเครื่อง · รายชื่อเรียงทีม QC ก่อน แล้ว "มาช่วย")
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
@@ -7,7 +9,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.3';
+  var VER = 'web-v1.4';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -84,7 +86,10 @@
     photo: 'รูปใช้ไม่ได้ ลองถ่ายใหม่', type: 'ชนิดเรื่องไม่ถูกต้อง', busy: 'ระบบยุ่งอยู่ ลองอีกครั้ง', server: 'ระบบขัดข้อง ลองอีกครั้ง (ถ้าซ้ำแจ้งทราย)',
     net: 'เน็ตไม่ต่อ/ช้า ลองอีกครั้ง', dup: 'รอสักครู่ ระบบกำลังทำงาน แล้วกดอีกครั้ง',
     used: 'ปุ่มนี้ใช้ไปแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง', expired: 'ปุ่มนี้หมดเวลาแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
-    link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง'
+    link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
+    day: 'ลังนี้ไม่ใช่ของวันนี้ แก้ไม่ได้', same: 'จำนวนเท่าเดิม ไม่ต้องแก้',
+    done: 'ป้านับลังนี้เสร็จแล้ว แก้ไม่ได้ · ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม ให้กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด',
+    why: 'ป้าเริ่มลังนี้แล้ว · เลือกเหตุผลก่อน', qtychanged: 'จำนวนลังนี้ถูกแก้ · นับใหม่อีกครั้ง'
   };
   function post(a, p) {
     var body = { a: a, k: S.key, v: VER };
@@ -426,20 +431,88 @@
       mid = '<div class="pad"><button class="btn big green" style="min-height:110px" data-go="cFull">ครบ ' + esc(J.qty) + ' ชิ้น</button><button class="btn warn" style="min-height:72px;font-size:24px" data-go="cShort">ไม่ครบ / เกิน</button></div>';
     }
     paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)),
-      '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div class="name">' + esc(J.name) + '<br><span class="muted">พี่พรแจก ' + esc(J.qty) + ' ชิ้น</span></div></div>' +
+      '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div class="name">' + esc(J.name) + '<br><span class="muted">' + esc(J.by || 'หัวหน้า') + 'แจก ' + esc(J.qty) + ' ชิ้น</span></div></div>' + (S.qtyNote ? '<div class="note">' + esc(S.qtyNote) + '</div>' : '') +
       '<div class="h" style="font-size:26px;text-align:center">นับได้ครบ ' + esc(J.qty) + ' ชิ้นไหม</div></div>' + mid +
       '<div class="foot"><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>', false, 'count-' + (mode || 'ask'));
   }
   function countSave(n) {
     var J = S.job;
-    call('done', { j: J.j, counted: n }).then(function (r) {
+    call('done', { j: J.j, counted: n, shown: J.qty }).then(function (r) {
+      if (!r.ok && r.err === 'qtychanged') { qtyChanged(r.qty); return; }
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      S.qtyNote = '';
       J.status = 'เสร็จ'; J.counted = n; LS.del('t_' + J.j);
       var txt = r.already ? 'ลังนี้บันทึกไว้แล้ว' : (r.mismatch ? n + ' ชิ้น (แจก ' + J.qty + ') · บันทึกแล้ว บอกหัวหน้าด้วยนะ' : 'ครบ ' + n + ' ชิ้น · ลังนี้เสร็จแล้ว');
       beep(true);
       paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)), '<div class="pad"><div class="done"><b>บันทึกแล้ว</b>' + esc(txt) + '</div></div>' +
         '<div class="foot"><button class="btn" data-go="home">สแกนลังถัดไป</button><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>');
     });
+  }
+
+  /** v1.4 คนแจกแก้จำนวนระหว่างป้านับ → ป้ายเหลือง + นับใหม่ */
+  function qtyChanged(n) {
+    var J = S.job; if (!J || !(n >= 1)) return;
+    var old = J.qty; J.qty = n; S.count = n;
+    S.qtyNote = (J.by || 'หัวหน้า') + 'แก้จำนวนลังนี้เป็น ' + n + ' ชิ้น (เดิม ' + old + ') · นับใหม่อีกครั้ง';
+    beep(false); screenCount();
+  }
+  /** v1.4 เข้าขั้นนับ: ดึงจำนวนล่าสุดจากระบบ (ไม่ต้องรอ) */
+  function countEnter() {
+    var J = S.job; S.qtyNote = ''; screenCount();
+    post('mytasks', {}).then(function (r) {
+      if (!r.ok || !S.job || S.job.j !== J.j || !/^count/.test(lastScr)) return;
+      var x = (r.jobs || []).filter(function (y) { return y.j === J.j; })[0];
+      if (x && x.qty !== J.qty && x.status !== 'เสร็จ') qtyChanged(x.qty);
+    });
+  }
+
+  // ---------- จอแจกงาน: ✏️ แก้จำนวน (v1.4) ----------
+  function screenFixList() {
+    camStop(); S.fix = null;
+    paint(bar('✏️ แก้จำนวน · ลังที่แจกวันนี้', '', 'blue'),
+      '<div class="pad"><div class="muted">แตะลังที่ใส่จำนวนผิด · ลังที่ป้านับเสร็จแล้วแก้ที่นี่ไม่ได้</div><div id="fixjobs" class="muted">กำลังโหลด…</div></div>' +
+      '<div class="foot"><button class="btn line" data-go="assign">กลับไปแจกงาน</button></div>', false, 'fixlist');
+    post('myjobs', {}).then(function (r) {
+      var el = $('fixjobs'); if (!el) return;
+      if (!r.ok) { el.innerHTML = errText(r); return; }
+      S.fixJobs = r.jobs || [];
+      if (!S.fixJobs.length) { el.innerHTML = '<div class="yellow">ไม่มีลังที่ยังไม่เสร็จ</div>'; return; }
+      el.innerHTML = '<div class="jobs">' + S.fixJobs.map(function (j) {
+        var st = j.status === 'กำลังทำ' ? '<span class="st go">ป้ากำลังทำ</span>' : '<span class="st">รอทำ</span>';
+        return '<button class="job" style="background:#fff;text-align:left;cursor:pointer;font:inherit" data-fix="' + esc(j.j) + '">' + img(j.img, '', j.code) +
+          '<div class="t"><b>' + esc(j.code) + '</b> · ' + esc(j.qty) + ' ชิ้น<div>' + esc(j.toName) + (j.by ? ' · แจกโดย ' + esc(j.by) : '') + '</div></div>' + st + '</button>';
+      }).join('') + '</div>';
+    });
+  }
+  function screenFix() {
+    var F = S.fix, J = F.job;
+    paint(bar('✏️ แก้จำนวน · ' + J.code, '', 'blue'),
+      '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div><div class="code" style="font-size:28px">' + esc(J.code) + '</div><div class="name">' + esc(J.name || '') + '</div>' +
+      '<div class="muted">ให้ ' + esc(J.toName) + ' · ตอนนี้ ' + esc(J.qty) + ' ชิ้น' + (J.status === 'กำลังทำ' ? ' · ป้าเริ่มแล้ว' : '') + '</div></div></div>' +
+      '<div class="h" style="text-align:center">จำนวนที่ถูกต้อง</div><div class="stepper"><button data-go="fMinus" aria-label="ลด">−</button><div class="n">' + F.n + '</div><button data-go="fPlus" aria-label="เพิ่ม">+</button></div>' +
+      '<div class="row" style="justify-content:center"><input id="fixn" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + F.n + '"></div></div>' +
+      '<div class="foot"><button class="btn green" data-go="fSave"' + (F.n !== J.qty ? '' : ' disabled') + '>บันทึก ' + F.n + ' ชิ้น</button><button class="link" data-go="fixList">ยกเลิก</button></div>', false, 'fix');
+  }
+  function fixRead() { var el = $('fixn'); if (el && S.fix) { var v = Math.floor(Number(el.value)); if (v >= 1 && v <= 5000) S.fix.n = v; } }
+  function fixSave(why) {
+    fixRead(); var F = S.fix, J = F.job, p = { j: J.j, qty: F.n };
+    if (why) p.why = why;
+    call('fixqty', p, 'กำลังแก้จำนวน…').then(function (r) {
+      if (!r.ok && r.err === 'why') { J.status = 'กำลังทำ'; return screenFixWhy(); }
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); if (r.err === 'done' || r.err === 'day' || r.err === 'job') screenFixList(); return; }
+      beep(true); toast('แก้แล้ว ' + J.code + ' ' + r.old + ' → ' + r.qty + ' ชิ้น' + (r.started ? ' · จอป้าจะเปลี่ยนตาม' : ''));
+      screenFixList();
+    });
+  }
+  function screenFixWhy() {
+    var F = S.fix, J = F.job;
+    overlay('<div class="big">ป้าเริ่มลังนี้แล้ว</div><div class="mid">' + esc(J.code) + ' · ' + esc(J.qty) + ' → ' + F.n + ' ชิ้น<br>แก้เพราะอะไร</div>' +
+      '<div class="foot"><button class="btn green" data-go="fTypo">ตอนแจกใส่จำนวนผิด</button><div style="height:12px"></div>' +
+      '<button class="btn white" style="color:#6b3f00;font-size:24px" data-go="fReal">ของในลังไม่ครบ/เกินจริง</button><div style="height:20px"></div><button class="link" data-go="fixBack">✕ กลับ</button></div>', 'yel');
+  }
+  function screenFixReal() {
+    overlay('<div class="big">ไม่ต้องแก้จำนวน</div><div class="mid">ให้ป้านับของจริง<br>แล้วกด <b>"ไม่ครบ / เกิน"</b><br>ระบบจะแจ้งหัวหน้าในกลุ่มเอง</div>' +
+      '<div class="foot"><button class="btn green" data-go="fixList">เข้าใจแล้ว</button></div>', 'yel');
   }
 
   // ---------- จอป้า: ของเสีย ----------
@@ -493,7 +566,7 @@
   function screenAssignScan() {
     S.prod = null; S.form = null;
     paint(bar('แจกงาน QC · ' + (S.me.name || ''), 'แจกแล้ว ' + assignedToday() + ' ลัง', 'blue') + camBlock('สแกนป้ายสินค้าในลังที่จะแจก'),
-      camFoot('<button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'ascan'); S.camScreen = screenAssignScan;
+      camFoot('<button class="btn line" data-go="fixList">✏️ แก้จำนวน ลังที่แจกวันนี้</button><button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'ascan'); S.camScreen = screenAssignScan;
     camStart('assign');
   }
   function onAssignScan(raw) {
@@ -590,7 +663,7 @@
     closeFull: function () { var f = document.querySelector('div.full.red, div.full.yel'); if (f) f.remove(); },
     job: function () { camStop(); S.randN = 0; screenJob(); },
     random: function () { S.randN = 0; screenRandom(); },
-    count: function () { screenCount(); },
+    count: countEnter,
     countAsk: function () { screenCount(); },
     cFull: function () { countSave(S.job.qty); },
     cShort: function () { S.count = S.job.qty; screenCount('adjust'); },
@@ -611,7 +684,14 @@
     lotUnsure: function () { readForm(); S.form.lot = S.form.lot === 'ไม่แน่ใจ' ? '' : 'ไม่แน่ใจ'; screenAssignForm(); },
     qMinus: function () { readForm(); S.form.qty = String(Math.max(1, (Number(S.form.qty) || 1) - 1)); screenAssignForm(); },
     qPlus: function () { readForm(); S.form.qty = String(Math.min(5000, (Number(S.form.qty) || 0) + 1)); screenAssignForm(); },
-    aSave: assignSave
+    aSave: assignSave,
+    fixList: screenFixList,
+    fixBack: function () { screenFix(); },
+    fMinus: function () { fixRead(); S.fix.n = Math.max(1, S.fix.n - 1); screenFix(); },
+    fPlus: function () { fixRead(); S.fix.n = Math.min(5000, S.fix.n + 1); screenFix(); },
+    fSave: function () { fixRead(); if (S.fix.n === S.fix.job.qty) { toast(ERR.same, true); return; } if (S.fix.job.status === 'กำลังทำ') return screenFixWhy(); fixSave(''); },
+    fTypo: function () { fixSave('typo'); },
+    fReal: screenFixReal
   };
 
   document.addEventListener('click', function (ev) {
@@ -619,13 +699,15 @@
     var t = ev.target.closest('button'); if (!t || t.disabled || S.calling) return;
     if (t.dataset.go && GO[t.dataset.go]) return GO[t.dataset.go]();
     if (t.dataset.pid) return choosePerson(t.dataset.pid);
+    if (t.dataset.fix) { var fj = (S.fixJobs || []).filter(function (x) { return x.j === t.dataset.fix; })[0]; if (fj) { S.fix = { job: fj, n: fj.qty }; screenFix(); } return; }
     if (t.dataset.tick) { var k = t.dataset.tick; S.ticks[k] = !S.ticks[k]; saveTicks(); return screenJob(); }
     if (t.dataset.kind) { S.defect.kind = t.dataset.kind; return screenDefect(); }
     if (t.dataset.to) { readForm(); S.form.to = t.dataset.to; return screenAssignForm(); }
     if (t.dataset.task) { readForm(); var a = S.form.tasks, i = a.indexOf(t.dataset.task); if (i >= 0) a.splice(i, 1); else a.push(t.dataset.task); return screenAssignForm(); }
   });
   document.addEventListener('error', function (ev) { var t = ev.target; if (t && t.tagName === 'IMG') { t.removeAttribute('alt'); t.style.visibility = 'hidden'; } }, true);
-  document.addEventListener('input', function (ev) { if (ev.target && (ev.target.id === 'fqty')) refreshSave(); });
+  document.addEventListener('input', function (ev) { if (ev.target && (ev.target.id === 'fqty')) refreshSave();
+    if (ev.target && ev.target.id === 'fixn' && S.fix) { fixRead(); var b = document.querySelector('[data-go="fSave"]'); if (b) { b.disabled = S.fix.n === S.fix.job.qty; b.textContent = 'บันทึก ' + S.fix.n + ' ชิ้น'; } var nn = document.querySelector('.stepper .n'); if (nn) nn.textContent = S.fix.n; } });
   $('labelpic').addEventListener('change', function () { fromPhoto(this); });
   $('photo').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
