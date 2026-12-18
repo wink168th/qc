@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.4';
+  var VER = 'web-v1.4.1';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -519,14 +519,14 @@
   function screenDefect() {
     var J = S.job, D = S.defect; camStop();
     var kinds = (S.me.defects || []).map(function (k) { return '<button class="pick or' + (D.kind === k ? ' on' : '') + '" data-kind="' + esc(k) + '">' + esc(k) + '</button>'; }).join('');
-    var ready = D.kind && D.photo;
+    var ready = !!D.kind;
     paint(bar(J.code + ' · แจ้งของเสีย', esc(S.me.name), 'orange'),
       '<div class="pad"><div class="h">1. เป็นแบบไหน</div><div class="grid2">' + kinds + '</div>' +
       '<div class="h">2. เสียกี่ชิ้น</div><div class="stepper"><button data-go="dMinus" aria-label="ลด">−</button><div class="n">' + D.n + '</div><button data-go="dPlus" aria-label="เพิ่ม">+</button></div>' +
-      '<div class="h">3. ถ่ายรูปของเสีย (ต้องมี)</div><div class="row"><button class="btn dark" data-go="shoot">📷 ' + (D.photo ? 'ถ่ายใหม่' : 'ถ่ายรูป') + '</button>' + (D.photo ? '<img class="thumb" src="' + D.photo + '" alt="รูปของเสีย">' : '') + '</div>' +
+      '<div class="h">3. ถ่ายรูปของเสีย (ไม่บังคับ)</div><div class="row"><button class="btn dark" data-go="shoot">📷 ' + (D.photo ? 'ถ่ายใหม่' : 'ถ่ายรูป') + '</button>' + (D.photo ? '<img class="thumb" src="' + D.photo + '" alt="รูปของเสีย">' : '') + '</div>' +
       '<div class="muted">แยกชิ้นเสียใส่ตะกร้าแดง ไม่นับรวมในลัง</div></div>' +
       '<div class="foot"><button class="btn" style="background:#b3261e" data-go="dSend"' + (ready ? '' : ' disabled') + '>ส่งแจ้งหัวหน้า</button>' +
-      (ready ? '' : '<div class="muted" style="text-align:center">' + (!D.kind ? 'เลือกแบบ' : '') + (!D.kind && !D.photo ? ' และ' : '') + (!D.photo ? 'ถ่ายรูป' : '') + 'ก่อน</div>') +
+      (ready ? (D.photo ? '' : '<div class="muted" style="text-align:center">กล้องใช้ได้ ถ่ายรูปแนบด้วยนะ · ถ่ายไม่ได้ ส่งได้เลย</div>') : '<div class="muted" style="text-align:center">เลือกแบบก่อน</div>') +
       '<button class="link" data-go="defectBack">ยกเลิก</button></div>', false, 'defect');
   }
   /** ย่อรูปในเครื่องให้ ≤1.4MB (API รับ ≤1.5MB) */
@@ -553,7 +553,7 @@
   }
   function defectSend() {
     var D = S.defect, J = S.job;
-    call('issue', { type: 'ของเสีย', j: J.j, kind: D.kind, qty: D.n, photo: D.photo }, 'กำลังส่งรูป…').then(function (r) {
+    call('issue', { type: 'ของเสีย', j: J.j, kind: D.kind, qty: D.n, photo: D.photo }, D.photo ? 'กำลังส่งรูป…' : 'กำลังส่ง…').then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
       S.defect = { kind: '', n: 1, photo: '' };
       toast('บันทึกแล้ว ✓ แยกชิ้นเสียใส่ตะกร้าแดง · บอกหัวหน้าด้วยนะ');
