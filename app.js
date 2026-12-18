@@ -1,4 +1,5 @@
 /* งาน QC รายลัง · หน้าเว็บ v1.2 (ห้อง 06 · 17/12/69 · v1.1: ปืนยิงบาร์โค้ด + ปิด/เปิดกล้อง (คอม) · ซ่อนช่องล็อต · ไอคอนหน้าจอ
+ *   v1.3 (18/12/69 · K-46 ข้อ 5 · รุ้งเคาะ 13:39): เปิดช่อง "เลข PO" ในหน้าแจกงาน · สแกน QR/บาร์โค้ดใบสั่งซื้อ A4 (กล้อง/ปืน/รูป) · ป้ายสินค้า ≠ PO · ปุ่ม "PO เดิม" (ลังถัดไป PO เดียวกัน)
  *   v1.2: ลิงก์เปิดครั้งเดียวจากปุ่ม "งาน QC" ในน้องวิ๊ง (#t=) → แลกเป็นรหัสเครื่อง · รายชื่อเรียงทีม QC ก่อน แล้ว "มาช่วย")
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
@@ -6,8 +7,8 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.2.1';
-  var SHOW_LOT = false; // รุ้งเคาะ 17/12: ซ่อนช่องล็อตจนกว่าจะมีป้าย PO ข้างลัง
+  var VER = 'web-v1.3';
+  var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
   var LS = {
@@ -29,6 +30,17 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function normG(raw) { var s = String(raw || '').replace(/\s+/g, '').toUpperCase(); return /^[A-Z0-9]{4,32}$/.test(s) ? s : ''; }
+  /** v1.3 อ่านเลข PO จากที่สแกน: QR อาจเป็นเลขล้วนหรือมีข้อความ/ลิงก์ปน → หา PO… · ป้ายสินค้า (GTIN 885…) = ไม่ใช่ PO */
+  function parsePO(raw) {
+    var s = String(raw || '').replace(/\s+/g, ' ').trim(), u = s.toUpperCase();
+    var m = u.match(/(?:^|[^A-Z0-9])(PO[A-Z0-9\-]{4,36})(?![A-Z0-9])/);
+    if (m) return { po: m[1] };
+    var g = normG(s);
+    if (g && /^885/.test(g)) return { err: 'prod' };
+    if (!s) return { err: 'empty' };
+    return { po: s.slice(0, 40), odd: true };
+  }
+  function lastPO() { return LS.get('pod') === today() ? (LS.get('po') || '') : ''; }
   function tail(g) { var m = String(g).match(/[A-Z][A-Z0-9]*$/); return m ? m[0] : String(g); }
   function isBoss() { return !!(S.me && /แจกงาน|หัวหน้า/.test(S.me.role || '')); }
   function img(src, cls, alt) { return src ? '<img class="' + cls + '" src="' + esc(src) + '" alt="' + esc(alt || 'รูปสินค้า') + '" loading="lazy">' : '<div class="' + cls + '"></div>'; }
@@ -183,6 +195,7 @@
       e.preventDefault(); e.stopPropagation();
       if (GUN.el) { GUN.el.value = GUN.val; GUN.el.blur(); }
       if (S.calling) return;
+      if (!S.camMode && $('flot') && SHOW_LOT) { var pr = parsePO(code); if (!pr.err) { setLot(code, false); return; } }   // v1.3 ยิงใบ PO ในหน้าแจกงาน
       if (!S.camMode) { beep(false); toast($('asave') ? 'กด "บันทึก" ลังนี้ก่อน แล้วค่อยยิงลังถัดไป' : 'ยังไม่อยู่หน้าสแกน', true); return; }
       S.lastScan = ''; onScan(code, 'ปืน');
       return;
@@ -510,9 +523,10 @@
       '<div class="pad"><div class="row">' + img(P.img, 'thumb', P.code) + '<div><div class="code" style="font-size:28px">' + esc(P.code) + '</div><div class="name">' + esc(P.name || '') + '</div>' +
       (P.found ? '<div style="color:#1e6b3a;font-weight:700;font-size:15px">สแกนแล้ว ✓</div>' : '') + '</div></div>' +
       (P.found ? '' : '<div class="yellow"><b>สินค้าใหม่ ยังไม่มีในระบบ</b> · แจกต่อได้ (ระบบใช้รหัส ' + esc(P.code) + ')</div>') +
-      (!SHOW_LOT ? '' : '<div class="h">ล็อต <span class="muted">(สแกนป้าย PO ข้างลัง หรือพิมพ์)</span></div>' +
-      '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น เลข PO / ตู้ 12 ธ.ค."><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
-      '<div class="chips"><button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่แน่ใจ</button></div>') +
+      (!SHOW_LOT ? '' : '<div class="h">เลข PO <span class="muted">(สแกน QR ใบสั่งซื้อที่ติดลัง' + (TOUCH ? '' : ' หรือยิงปืน') + ')</span></div>' +
+      '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
+      '<div class="chips">' + (lastPO() && F.lot !== lastPO() ? '<button class="chip" data-go="lotLast">↺ PO เดิม ' + esc(lastPO()) + '</button>' : '') +
+      '<button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่มีใบ/ไม่แน่ใจ</button></div>') +
       '<div class="h">1. ให้ใคร</div>' + ppl +
       '<div class="h">2. จำนวนชิ้น</div><div class="row" style="justify-content:center"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qMinus">−</button><input id="fqty" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + esc(F.qty) + '"><button class="chip" style="width:64px;height:60px;font-size:30px" data-go="qPlus">+</button></div>' +
       '<div class="h">3. งาน <span class="muted">(จำจากครั้งก่อนของสินค้านี้ · แก้ได้)</span></div><div class="chips">' + tasks + '</div>' +
@@ -530,22 +544,31 @@
     call('assign', { g: P.g, to: F.to, qty: n, tasks: F.tasks, note: F.note, lot: F.lot }).then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
       if (!r.merged) { LS.set('an', String(assignedToday() + 1)); LS.set('ad', today()); }
+      if (F.lot && F.lot !== 'ไม่แน่ใจ') { LS.set('po', F.lot); LS.set('pod', today()); }   // v1.3 จำ PO ล่าสุดของวัน
       toast((r.merged ? 'รวมกับงานเดิม → ' + r.qty + ' ชิ้น' : 'แจกแล้ว ' + n + ' ชิ้น') + ' · ' + (who ? who.name : ''));
       screenAssignScan();
     });
   }
   function screenLotScan() {
     readForm();
-    paint(bar('สแกนป้าย PO ข้างลัง', '', 'blue') + camBlock('ส่องป้าย PO'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot'); S.camScreen = screenLotScan;
+    paint(bar('สแกนเลข PO', '', 'blue') + camBlock('ส่อง QR บนใบสั่งซื้อ (มุมขวาบน ใต้ Tracking Number)'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot'); S.camScreen = screenLotScan;
     camStart('lot');
   }
 
+  function setLot(raw, fromCam) {                                      // v1.3 ใส่เลข PO จากกล้อง/รูป/ปืน
+    var r = parsePO(raw);
+    if (r.err === 'prod') { beep(false); toast('นี่คือป้ายสินค้า ไม่ใช่ใบ PO · สแกน QR บนใบสั่งซื้อ', true); return; }
+    if (r.err) { beep(false); toast('อ่านไม่ได้ ลองใหม่', true); return; }
+    beep(true); if (fromCam) camStop();
+    readForm(); S.form.lot = r.po; screenAssignForm();
+    toast(r.odd ? 'ใส่แล้ว แต่ไม่ขึ้นต้นด้วย PO · ตรวจอีกครั้ง' : 'เลข PO ' + r.po, !!r.odd);
+  }
   var HANDLERS = {
     test: function (raw, how) { testN++; beep(true); var el = $('testres'); if (el) { el.className = 'msg'; el.innerHTML = '✅ ' + esc(tail(normG(raw) || raw)) + '<br><span class="small">' + esc(raw) + ' · ' + how + ' · ครั้งที่ ' + testN + '</span>'; } },
     box: onBoxScan,
     random: onRandomScan,
     assign: onAssignScan,
-    lot: function (raw) { beep(true); camStop(); S.form.lot = String(raw).replace(/\s+/g, ' ').trim().slice(0, 40); screenAssignForm(); }
+    lot: function (raw) { return setLot(raw, true); }
   };
 
   // ---------- ปุ่ม ----------
@@ -584,6 +607,7 @@
     wrongBack: function () { var w = S.wrong || {}; S.wrong = null; if (S.job && w.random) { S.randN = 0; screenRandom(); } else screenHome(); },
     lotScan: screenLotScan,
     lotBack: function () { camStop(); screenAssignForm(); },
+    lotLast: function () { readForm(); S.form.lot = lastPO(); screenAssignForm(); },
     lotUnsure: function () { readForm(); S.form.lot = S.form.lot === 'ไม่แน่ใจ' ? '' : 'ไม่แน่ใจ'; screenAssignForm(); },
     qMinus: function () { readForm(); S.form.qty = String(Math.max(1, (Number(S.form.qty) || 1) - 1)); screenAssignForm(); },
     qPlus: function () { readForm(); S.form.qty = String(Math.min(5000, (Number(S.form.qty) || 0) + 1)); screenAssignForm(); },
