@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.5.1';
+  var VER = 'web-v1.5.2';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -90,8 +90,8 @@
     used: 'ปุ่มนี้ใช้ไปแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง', expired: 'ปุ่มนี้หมดเวลาแล้ว · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
     link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
     day: 'ลังนี้ค้างเกิน 7 วัน แก้ไม่ได้ (บอกทราย)', same: 'เท่าเดิม ไม่ต้องแก้', cancelled: 'ลังนี้ถูกยกเลิกแล้ว',
-    done: 'ป้านับลังนี้เสร็จแล้ว แก้ไม่ได้ · ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม ให้กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด',
-    why: 'ป้าเริ่มลังนี้แล้ว · เลือกเหตุผลก่อน', qtychanged: 'จำนวนลังนี้ถูกแก้ · นับใหม่อีกครั้ง'
+    done: 'ลังนี้นับเสร็จแล้ว แก้ไม่ได้ · ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม ให้กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด',
+    why: 'ลังนี้เริ่มทำแล้ว · เลือกเหตุผลก่อน', qtychanged: 'จำนวนลังนี้ถูกแก้ · นับใหม่อีกครั้ง'
   };
   function post(a, p) {
     var body = { a: a, k: S.key, v: VER };
@@ -473,7 +473,7 @@
   function screenFixList() {
     camStop(); S.fix = null;
     paint(bar('✏️ แก้ลังที่แจก', '', 'blue'),
-      '<div class="pad"><div class="muted">แตะลังที่จะแก้จำนวน / เลข PO / ยกเลิก · ลังที่ป้านับเสร็จแล้ว แก้ได้แค่เลข PO</div><div id="fixjobs" class="muted">กำลังโหลด…</div></div>' +
+      '<div class="pad"><div class="muted">แตะลังที่จะแก้จำนวน / เลข PO / ยกเลิก · ลังที่นับเสร็จแล้ว แก้ได้แค่เลข PO</div><div id="fixjobs" class="muted">กำลังโหลด…</div></div>' +
       '<div class="foot"><button class="btn line" data-go="assign">กลับไปแจกงาน</button></div>', false, 'fixlist');
     post('myjobs', {}).then(function (r) {
       var el = $('fixjobs'); if (!el) return;
@@ -481,7 +481,7 @@
       S.fixJobs = r.jobs || [];
       if (!S.fixJobs.length) { el.innerHTML = '<div class="yellow">ไม่มีลังที่แก้ได้</div>'; return; }
       el.innerHTML = '<div class="jobs">' + S.fixJobs.map(function (j) {
-        var st = j.status === 'เสร็จ' ? '<span class="st ok">เสร็จแล้ว</span>' : (j.status === 'กำลังทำ' ? '<span class="st go">ป้ากำลังทำ</span>' : '<span class="st">รอทำ</span>');
+        var st = j.status === 'เสร็จ' ? '<span class="st ok">เสร็จแล้ว</span>' : (j.status === 'กำลังทำ' ? '<span class="st go">กำลังทำ</span>' : '<span class="st">รอทำ</span>');
         return '<button class="job" style="background:#fff;text-align:left;cursor:pointer;font:inherit" data-fix="' + esc(j.j) + '">' + img(j.img, '', j.code) +
           '<div class="t"><b>' + esc(j.code) + '</b> · ' + esc(j.qty) + ' ชิ้น' + dayTag(j) + '<div>' + esc(j.toName) + (j.lot ? ' · ' + esc(j.lot) : '') + (j.by ? ' · แจกโดย ' + esc(j.by) : '') + '</div></div>' + st + '</button>';
       }).join('') + '</div>';
@@ -492,13 +492,13 @@
     if (F.lot === undefined) F.lot = J.lot || '';
     var lotChanged = F.lot !== (J.lot || '');
     var qtyPart = done
-      ? '<div class="yellow" style="margin-top:12px">ป้านับเสร็จแล้ว ' + esc(J.counted) + ' ชิ้น · จำนวนแก้ที่นี่ไม่ได้ (ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด)</div>'
+      ? '<div class="yellow" style="margin-top:12px">นับเสร็จแล้ว ' + esc(J.counted) + ' ชิ้น · จำนวนแก้ที่นี่ไม่ได้ (ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด)</div>'
       : '<div class="h" style="text-align:center">จำนวนที่ถูกต้อง</div><div class="stepper"><button data-go="fMinus" aria-label="ลด">−</button><div class="n">' + F.n + '</div><button data-go="fPlus" aria-label="เพิ่ม">+</button></div>' +
         '<div class="row" style="justify-content:center"><input id="fixn" class="num" type="number" inputmode="numeric" min="1" max="5000" value="' + F.n + '"></div>' +
         '<button class="btn green" style="margin-top:10px" data-go="fSave"' + (F.n !== J.qty ? '' : ' disabled') + '>บันทึก ' + F.n + ' ชิ้น</button>';
     paint(bar('✏️ แก้ลัง · ' + J.code, '', 'blue'),
       '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div><div class="code" style="font-size:28px">' + esc(J.code) + dayTag(J) + '</div><div class="name">' + esc(J.name || '') + '</div>' +
-      '<div class="muted">ให้ ' + esc(J.toName) + ' · ตอนนี้ ' + esc(J.qty) + ' ชิ้น' + (J.status === 'กำลังทำ' ? ' · ป้าเริ่มแล้ว' : '') + '</div></div></div>' + qtyPart +
+      '<div class="muted">ให้ ' + esc(J.toName) + ' · ตอนนี้ ' + esc(J.qty) + ' ชิ้น' + (J.status === 'กำลังทำ' ? ' · เริ่มทำแล้ว' : '') + '</div></div></div>' + qtyPart +
       '<div class="h">เลข PO <span class="muted">(ตอนนี้: ' + esc(J.lot || 'ไม่มี') + ')</span></div>' +
       '<div class="row"><input id="fixlot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"><button class="chip" data-go="fLotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
       '<button class="btn line" style="margin-top:10px" data-go="fLotSave"' + (lotChanged ? '' : ' disabled') + '>บันทึกเลข PO</button>' +
@@ -553,7 +553,7 @@
   function screenFixCancel() {
     fixRead(); var J = S.fix.job;
     overlay('<div class="big">ยกเลิกลังนี้?</div><div class="mid">' + esc(J.code) + ' · ' + esc(J.qty) + ' ชิ้น · ' + esc(J.toName) + dayTag(J) +
-      (J.status === 'กำลังทำ' ? '<br><b>ป้าเริ่มลังนี้แล้ว</b>' : '') + '<br>ใช้เมื่อแจกซ้ำ หรือแจกผิดคน/ผิดลัง</div>' +
+      (J.status === 'กำลังทำ' ? '<br><b>เริ่มทำลังนี้แล้ว</b>' : '') + '<br>ใช้เมื่อแจกซ้ำ หรือแจกผิดคน/ผิดลัง</div>' +
       '<div class="foot"><button class="btn" style="background:#b3261e" data-go="fCancelYes">ยกเลิกลังนี้</button><div style="height:20px"></div><button class="link" data-go="fixBack">✕ ไม่ยกเลิก</button></div>', 'yel');
   }
   function fixCancel() {
@@ -569,18 +569,18 @@
     call('fixqty', p, 'กำลังแก้จำนวน…').then(function (r) {
       if (!r.ok && r.err === 'why') { J.status = 'กำลังทำ'; return screenFixWhy(); }
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); if (r.err === 'done' || r.err === 'day' || r.err === 'job' || r.err === 'cancelled') screenFixList(); return; }
-      beep(true); toast('แก้แล้ว ' + J.code + ' ' + r.old + ' → ' + r.qty + ' ชิ้น' + (r.started ? ' · จอป้าจะเปลี่ยนตาม' : ''));
+      beep(true); toast('แก้แล้ว ' + J.code + ' ' + r.old + ' → ' + r.qty + ' ชิ้น' + (r.started ? ' · จอคนทำจะเปลี่ยนตาม' : ''));
       screenFixList();
     });
   }
   function screenFixWhy() {
     var F = S.fix, J = F.job;
-    overlay('<div class="big">ป้าเริ่มลังนี้แล้ว</div><div class="mid">' + esc(J.code) + ' · ' + esc(J.qty) + ' → ' + F.n + ' ชิ้น<br>แก้เพราะอะไร</div>' +
+    overlay('<div class="big">ลังนี้เริ่มทำแล้ว</div><div class="mid">' + esc(J.code) + ' · ' + esc(J.qty) + ' → ' + F.n + ' ชิ้น<br>แก้เพราะอะไร</div>' +
       '<div class="foot"><button class="btn green" data-go="fTypo">ตอนแจกใส่จำนวนผิด</button><div style="height:12px"></div>' +
       '<button class="btn white" style="color:#6b3f00;font-size:24px" data-go="fReal">ของในลังไม่ครบ/เกินจริง</button><div style="height:20px"></div><button class="link" data-go="fixBack">✕ กลับ</button></div>', 'yel');
   }
   function screenFixReal() {
-    overlay('<div class="big">ไม่ต้องแก้จำนวน</div><div class="mid">ให้ป้านับของจริง<br>แล้วกด <b>"ไม่ครบ / เกิน"</b><br>ระบบจะแจ้งหัวหน้าในกลุ่มเอง</div>' +
+    overlay('<div class="big">ไม่ต้องแก้จำนวน</div><div class="mid">ให้คนทำนับของจริง<br>แล้วกด <b>"ไม่ครบ / เกิน"</b><br>ระบบจะแจ้งหัวหน้าในกลุ่มเอง</div>' +
       '<div class="foot"><button class="btn green" data-go="fixList">เข้าใจแล้ว</button></div>', 'yel');
   }
 
