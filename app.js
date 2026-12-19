@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.6';
+  var VER = 'web-v1.6.1';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -435,8 +435,8 @@
     }
     paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)),
       '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div class="name">' + esc(J.name) + '<br><span class="muted">' + esc(J.by || 'หัวหน้า') + 'แจก ' + esc(J.qty) + ' ชิ้น</span></div></div>' + (S.qtyNote ? '<div class="note">' + esc(S.qtyNote) + '</div>' : '') +
-      '<div class="h" style="font-size:26px;text-align:center">นับได้ครบ ' + esc(J.qty) + ' ชิ้นไหม</div></div>' + mid +
-      '<div class="foot"><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>', false, 'count-' + (mode || 'ask'));
+      '<div class="h" style="font-size:26px;text-align:center">นับได้ครบ ' + esc(J.qty) + ' ชิ้นไหม</div><div class="yellow" style="text-align:center">นับ<b>รวม</b>ชิ้นเสียในตะกร้าแดงด้วย · นับเสร็จแล้วค่อยแจ้งของเสีย</div></div>' + mid,
+      false, 'count-' + (mode || 'ask'));
   }
   function countSave(n) {
     var J = S.job;
@@ -447,9 +447,18 @@
       J.status = 'เสร็จ'; J.counted = n; LS.del('t_' + J.j);
       var txt = r.already ? 'ลังนี้บันทึกไว้แล้ว' : (r.mismatch ? n + ' ชิ้น (แจก ' + J.qty + ') · บันทึกแล้ว บอกหัวหน้าด้วยนะ' : 'ครบ ' + n + ' ชิ้น · ลังนี้เสร็จแล้ว');
       beep(true);
-      paint(bar(J.code + ' · ยืนยันจำนวน', boxNo(J.j)), '<div class="pad"><div class="done"><b>บันทึกแล้ว</b>' + esc(txt) + '</div></div>' +
-        '<div class="foot"><button class="btn" data-go="home">สแกนลังถัดไป</button><button class="btn warn" data-go="defect">เจอของเสีย / แจ้งหัวหน้า</button></div>');
+      S.doneTxt = txt; S.doneDefects = 0; S.doneList = (r.defects || []).slice(); screenAfterCount();
     });
+  }
+  /** v1.6.1 นับเสร็จ → ถามว่ามีของเสียไหม (ทั้งครบและไม่ครบ เจอเสียได้ · รุ้ง 19/12 15:22) */
+  function screenAfterCount() {
+    var J = S.job, L = S.doneList || [], n = L.length;
+    var list = n ? '<div class="yellow" style="margin-top:10px"><b>ลังนี้แจ้งของเสียไว้แล้ว ' + n + ' เรื่อง</b>' + L.map(function (x) { return '<div>🟧 ' + esc(x.kind) + ' ' + esc(x.n) + ' ชิ้น</div>'; }).join('') +
+      '<div class="muted">ชิ้นที่แจ้งแล้ว ไม่ต้องแจ้งซ้ำ</div></div>' : '';
+    paint(bar(J.code + ' · นับเสร็จ', boxNo(J.j)), '<div class="pad"><div class="done"><b>บันทึกแล้ว</b>' + esc(S.doneTxt || '') + '</div>' + list +
+      '<div class="h" style="font-size:26px;text-align:center">' + (n ? 'มีของเสีย<b>เพิ่ม</b>จากนี้ไหม?' : 'ลังนี้มีของเสียไหม?') + '</div>' +
+      '<button class="btn big green" data-go="home">' + (n ? '✅ ไม่มีเพิ่ม → สแกนลังถัดไป' : '✅ ไม่มีของเสีย → สแกนลังถัดไป') + '</button>' +
+      '<button class="btn warn" style="min-height:72px;font-size:24px" data-go="defect">🟧 ' + (n ? 'มีเพิ่ม' : 'มีของเสีย') + ' → แจ้ง</button></div>', false, 'afterdone');
   }
 
   /** v1.4 คนแจกแก้จำนวนระหว่างป้านับ → ป้ายเหลือง + นับใหม่ */
@@ -593,7 +602,7 @@
       '<div class="pad"><div class="h">1. เป็นแบบไหน</div><div class="grid2">' + kinds + '</div>' +
       '<div class="h">2. เสียกี่ชิ้น</div><div class="stepper"><button data-go="dMinus" aria-label="ลด">−</button><div class="n">' + D.n + '</div><button data-go="dPlus" aria-label="เพิ่ม">+</button></div>' +
       '<div class="h">3. ถ่ายรูปของเสีย (ไม่บังคับ)</div><div class="row"><button class="btn dark" data-go="shoot">📷 ' + (D.photo ? 'ถ่ายใหม่' : 'ถ่ายรูป') + '</button>' + (D.photo ? '<img class="thumb" src="' + D.photo + '" alt="รูปของเสีย">' : '') + '</div>' +
-      '<div class="muted">แยกชิ้นเสียใส่ตะกร้าแดง ไม่นับรวมในลัง</div></div>' +
+      '<div class="muted">แยกชิ้นเสียใส่ตะกร้าแดง · ตอนนับจำนวน นับรวมชิ้นเสียด้วย</div></div>' +
       '<div class="foot"><button class="btn" style="background:#b3261e" data-go="dSend"' + (ready ? '' : ' disabled') + '>ส่งแจ้งหัวหน้า</button>' +
       (ready ? (D.photo ? '' : '<div class="muted" style="text-align:center">กล้องใช้ได้ ถ่ายรูปแนบด้วยนะ · ถ่ายไม่ได้ ส่งได้เลย</div>') : '<div class="muted" style="text-align:center">เลือกแบบก่อน</div>') +
       '<button class="link" data-go="defectBack">ยกเลิก</button></div>', false, 'defect');
@@ -621,11 +630,12 @@
     });
   }
   function defectSend() {
-    var D = S.defect, J = S.job;
+    var D = S.defect, J = S.job, sent = { kind: D.kind, n: D.n };
     call('issue', { type: 'ของเสีย', j: J.j, kind: D.kind, qty: D.n, photo: D.photo }, D.photo ? 'กำลังส่งรูป…' : 'กำลังส่ง…').then(function (r) {
       if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
       S.defect = { kind: '', n: 1, photo: '' };
       toast('บันทึกแล้ว ✓ แยกชิ้นเสียใส่ตะกร้าแดง · บอกหัวหน้าด้วยนะ');
+      if (S.afterDefect === 'done') { (S.doneList = S.doneList || []).push({ kind: sent.kind, n: sent.n }); return screenAfterCount(); }
       S.afterDefect === 'count' ? screenCount() : screenJob();
     });
   }
@@ -797,8 +807,8 @@
     cMinus: function () { S.count = Math.max(0, S.count - 1); screenCount('adjust'); },
     cPlus: function () { S.count = Math.min(5000, S.count + 1); screenCount('adjust'); },
     cSave: function () { countSave(S.count); },
-    defect: function () { S.afterDefect = document.querySelector('[data-go="cFull"],[data-go="cSave"]') ? 'count' : 'job'; S.defect = { kind: '', n: 1, photo: '' }; screenDefect(); },
-    defectBack: function () { S.afterDefect === 'count' ? screenCount() : screenJob(); },
+    defect: function () { S.afterDefect = lastScr === 'afterdone' ? 'done' : (document.querySelector('[data-go="cFull"],[data-go="cSave"]') ? 'count' : 'job'); S.defect = { kind: '', n: 1, photo: '' }; screenDefect(); },
+    defectBack: function () { if (S.afterDefect === 'done') return screenAfterCount(); S.afterDefect === 'count' ? screenCount() : screenJob(); },
     dMinus: function () { S.defect.n = Math.max(1, S.defect.n - 1); screenDefect(); },
     dPlus: function () { S.defect.n = Math.min(5000, S.defect.n + 1); screenDefect(); },
     shoot: function () { $('photo').click(); },
