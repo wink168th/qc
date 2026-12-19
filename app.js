@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.5.2';
+  var VER = 'web-v1.6';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -315,7 +315,7 @@
   // ---------- เมนูหัวหน้า/ผู้แจกงาน ----------
   function screenMenu() {
     paint(bar('งาน QC', whoRight(), 'blue'),
-      '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button><button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button></div>');
+      '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button><button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button><button class="btn big line" data-go="hist">🔎 ประวัติ QC (ย้อนหลัง)</button></div>');
   }
 
   // ---------- จอป้า: หน้าแรก ----------
@@ -707,13 +707,68 @@
     readForm(); S.form.lot = r.po; screenAssignForm();
     toast(r.odd ? 'ใส่แล้ว แต่ไม่ขึ้นต้นด้วย PO · ตรวจอีกครั้ง' : 'เลข PO ' + r.po, !!r.odd);
   }
+  // ---------- v1.6 ประวัติ QC (ดูอย่างเดียว · คนแจกงาน/หัวหน้า) ----------
+  function dm(d) { if (!d) return ''; var a = String(d).split('-'); return Number(a[2]) + '/' + Number(a[1]); }
+  function screenHist() {
+    paint(bar('🔎 ประวัติ QC', '', 'blue') + camBlock('สแกนป้ายสินค้า หรือ QR ใบ PO'),
+      '<div class="pad"><div class="row"><input id="hq" class="txt" maxlength="40" placeholder="หรือพิมพ์ รหัสสินค้า / เลข PO" value="' + esc(S.histQ || '') + '"><button class="chip" data-go="histGo" style="white-space:nowrap">ค้นหา</button></div>' +
+      '<div class="muted">ย้อนหลัง 90 วัน · ดูอย่างเดียว แก้ไม่ได้ (แก้ลังใช้ปุ่ม ✏️ ในหน้าแจกงาน)</div></div>' +
+      camFoot('<button class="btn line" data-go="menu">กลับเมนู</button>'), true, 'hist');
+    S.camScreen = screenHist; camStart('hist');
+  }
+  function histFind(raw) {
+    var p = parsePO(raw), q;
+    if (!p.err && !p.odd) q = p.po; else q = normG(raw) || String(raw || '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9\-]{3,40}$/.test(q)) { beep(false); toast('อ่านไม่ได้ ลองใหม่ หรือพิมพ์รหัสสินค้า / เลข PO', true); return; }
+    S.histQ = q; camStop();
+    return call('hist', { s: q }, 'กำลังค้นประวัติ…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return screenHist(); }
+      beep(true); S.histR = r; screenHistRes();
+    });
+  }
+  function histIssue(x) {
+    var ic = x.type === 'ของเสีย' ? '🟧' : (x.type === 'นับไม่ครบ' ? '🟨' : '🟥');
+    var what = x.type === 'นับไม่ครบ' ? (x.kind || 'ไม่ตรง') + ' ' + Math.abs(x.n) + ' ชิ้น' : x.type + (x.kind ? ' · ' + x.kind : '') + ' ' + Math.abs(x.n) + ' ชิ้น';
+    var res = x.res || (x.st === 'ปิดแล้ว' ? 'ปิดแล้ว' : (x.st || 'ยังไม่ปิด'));
+    return '<div style="font-size:16px;margin-top:4px;white-space:normal">' + ic + ' ' + esc(what) + ' → <b>' + esc(res) + '</b>' + (x.wh ? ' · ' + esc(x.wh) : '') +
+      (x.by ? ' <span class="muted">(' + esc(x.by) + ')</span>' : '') +
+      (/^https:\/\/drive\.google\.com\//.test(x.photo) ? ' <a href="' + esc(x.photo) + '" target="_blank" rel="noopener">📷 รูป</a>' : '') + '</div>';
+  }
+  function screenHistRes() {
+    var r = S.histR, m = r.sum || {}, po = r.mode === 'po';
+    var head = po ? '<div class="code" style="font-size:24px;word-break:break-all">PO ' + esc(r.s) + '</div>'
+      : '<div class="row">' + img(r.img, 'thumb', r.code) + '<div><div class="code" style="font-size:28px">' + esc(r.code || r.s) + '</div><div class="name">' + esc(r.name || '') + '</div></div></div>';
+    var body;
+    if (!m.boxes) body = '<div class="yellow" style="margin-top:12px">ไม่พบลังที่แจกใน ' + esc(r.days) + ' วันที่ผ่านมา' + (m.cancelled ? ' (มีลังที่ยกเลิก ' + esc(m.cancelled) + ' ลัง)' : '') + '</div>';
+    else {
+      body = '<div style="margin-top:12px;padding:12px;border-radius:14px;background:#f3f5f8;font-size:18px;line-height:1.6">' +
+        '<b>แจก ' + esc(m.boxes) + ' ลัง</b> · ' + esc(dm(m.first)) + (m.last !== m.first ? '–' + esc(dm(m.last)) : '') + '<br>' +
+        'รวม ' + esc(m.qty) + ' ชิ้น · นับได้ ' + esc(m.counted) + ' · เสร็จ ' + esc(m.done) + ' ลัง' + (m.open ? ' · ยังไม่เสร็จ ' + esc(m.open) : '') + '<br>' +
+        (m.bad ? '🟧 ของเสีย <b>' + esc(m.badN) + ' ชิ้น</b> (' + esc(m.bad) + ' เรื่อง)' : '✅ ไม่มีแจ้งของเสีย') +
+        (m.miss ? '<br>🟨 นับไม่ครบ/เกิน ' + esc(m.miss) + ' เรื่อง' : '') +
+        (m.cancelled ? '<div class="muted">ไม่นับลังที่ยกเลิก ' + esc(m.cancelled) + ' ลัง</div>' : '') + '</div>' +
+        '<div class="h">รายลัง (ใหม่สุดก่อน)</div><div class="jobs">' + (r.jobs || []).map(function (j) {
+          var st = j.status === 'เสร็จ' ? '<span class="st ok">เสร็จ ' + esc(dm(j.doneDay)) + '</span>' : (j.status === 'กำลังทำ' ? '<span class="st go">กำลังทำ</span>' : '<span class="st">รอทำ</span>');
+          return '<div class="job" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div><b style="font-size:19px">' + esc(dm(j.day)) + '</b> · ' +
+            (po ? '<b>' + esc(j.code) + '</b> · ' : '') + esc(j.qty) + ' ชิ้น' + (j.counted !== null && j.counted !== j.qty ? ' · นับได้ ' + esc(j.counted) : '') + '</div>' + st + '</div>' +
+            '<div class="muted" style="white-space:normal">' + esc(j.toName) + (!po && j.lot ? ' · ' + esc(j.lot) : '') + (j.by ? ' · แจกโดย ' + esc(j.by) : '') + '</div>' +
+            (j.issues || []).map(histIssue).join('') +
+            (j.fix ? '<div class="small">✏️ ' + esc(j.fix) + '</div>' : '') + '</div>';
+        }).join('') + '</div>' +
+        (r.more ? '<div class="muted" style="margin-top:8px">มีอีก ' + esc(r.more) + ' ลังที่เก่ากว่า (ไม่แสดง)</div>' : '');
+    }
+    paint(bar('🔎 ประวัติ QC', '', 'blue'), '<div class="pad">' + head + body + '</div>' +
+      '<div class="foot"><button class="btn" data-go="hist">🔎 ค้นอันอื่น</button><button class="btn line" data-go="menu">กลับเมนู</button></div>', false, 'histres');
+  }
+
   var HANDLERS = {
     test: function (raw, how) { testN++; beep(true); var el = $('testres'); if (el) { el.className = 'msg'; el.innerHTML = '✅ ' + esc(tail(normG(raw) || raw)) + '<br><span class="small">' + esc(raw) + ' · ' + how + ' · ครั้งที่ ' + testN + '</span>'; } },
     box: onBoxScan,
     random: onRandomScan,
     assign: onAssignScan,
     lot: function (raw) { return setLot(raw, true); },
-    fixlot: function (raw) { return setFixLot(raw); }
+    fixlot: function (raw) { return setFixLot(raw); },
+    hist: function (raw) { return histFind(raw); }
   };
 
   // ---------- ปุ่ม ----------
@@ -758,6 +813,8 @@
     qPlus: function () { readForm(); S.form.qty = String(Math.min(5000, (Number(S.form.qty) || 0) + 1)); screenAssignForm(); },
     aSave: assignSave,
     fixList: screenFixList,
+    hist: function () { camStop(); screenHist(); },
+    histGo: function () { var el = $('hq'); if (el && el.value.trim()) histFind(el.value); else toast('สแกน หรือพิมพ์รหัสสินค้า / เลข PO ก่อน', true); },
     fixBack: function () { screenFix(); },
     fMinus: function () { fixRead(); S.fix.n = Math.max(1, S.fix.n - 1); screenFix(); },
     fPlus: function () { fixRead(); S.fix.n = Math.min(5000, S.fix.n + 1); screenFix(); },
@@ -785,6 +842,7 @@
     if (t.dataset.task) { readForm(); var a = S.form.tasks, i = a.indexOf(t.dataset.task); if (i >= 0) a.splice(i, 1); else a.push(t.dataset.task); return screenAssignForm(); }
   });
   document.addEventListener('error', function (ev) { var t = ev.target; if (t && t.tagName === 'IMG') { t.removeAttribute('alt'); t.style.visibility = 'hidden'; } }, true);
+  document.addEventListener('keydown', function (ev) { if (ev.target && ev.target.id === 'hq' && ev.key === 'Enter' && !S.calling) { ev.preventDefault(); GO.histGo(); } });
   document.addEventListener('input', function (ev) { if (ev.target && (ev.target.id === 'fqty')) refreshSave();
     if (ev.target && ev.target.id === 'fixlot' && S.fix) { var lb = document.querySelector('[data-go="fLotSave"]'); if (lb) lb.disabled = ev.target.value.trim() === (S.fix.job.lot || ''); }
     if (ev.target && ev.target.id === 'fixn' && S.fix) { fixRead(); var b = document.querySelector('[data-go="fSave"]'); if (b) { b.disabled = S.fix.n === S.fix.job.qty; b.textContent = 'บันทึก ' + S.fix.n + ' ชิ้น'; } var nn = document.querySelector('.stepper .n'); if (nn) nn.textContent = S.fix.n; } });
