@@ -4,6 +4,7 @@
  *        จอป้า: เข้าขั้นนับดึงจำนวนล่าสุด + ส่ง shown ตอนบันทึก · ถูกแก้ระหว่างนับ = ป้ายเหลืองให้นับใหม่ · "พี่พรแจก" → ชื่อคนแจกจริง
  *   v1.7 (25/12/69 · K-61 · รุ้งเคาะ 21:23): ปุ่ม "📷 ถ่ายใบ PO จีน" (สต็อค) สแกน QR บนใบเป็นหลัก → ถ่ายใบจดลัง → มาครบแล้ว/ยังมีมาอีก · ไม่มีรูปใส่หมายเหตุ · แก้/ย้าย/เอาออก/เปิดกลับได้
  *        · ปุ่มสแกนเลข PO ในหน้าแจกงาน เปลี่ยนชื่อเป็น "สแกน PO แจกงาน" (วิธีทำงานเดิม)
+ *   v1.8 (26/12/69 · K-61 · รุ้ง 15:22 ขอลองหน้างาน): ปุ่ม "🚚 รับของจาก LS" (สต็อค) เลือกเลขตู้ → นับลัง → ลังขาด → ถ่ายใบส่งของ → วัดขนาดลัง · จอไม่โชว์ขนาด LS จนวัดครบ 2 ลัง
  *   v1.2: ลิงก์เปิดครั้งเดียวจากปุ่ม "งาน QC" ในน้องวิ๊ง (#t=) → แลกเป็นรหัสเครื่อง · รายชื่อเรียงทีม QC ก่อน แล้ว "มาช่วย")
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
@@ -11,7 +12,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.7';
+  var VER = 'web-v1.8';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -95,6 +96,7 @@
     done: 'ลังนี้นับเสร็จแล้ว แก้ไม่ได้ · ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม ให้กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด',
     porole: 'ปุ่มนี้สำหรับทีมสต็อคค่ะ', po: 'เลข PO ไม่ถูกต้อง · สแกน QR บนใบ PO ใหม่', round: 'ใบนี้แบ่งรถกับเรือ · เลือกรอบก่อน', why2: 'เลือกเหตุผลก่อน',
     mix: 'ใส่เลข PO ที่มาปนกันก่อน (คนละใบกับใบนี้)', text: 'พิมพ์หมายเหตุก่อน', item: 'รายการนี้ถูกเอาออกหรือย้ายไปแล้ว',
+    ct: 'ไม่พบตู้นี้ กลับไปเลือกใหม่', rxsum: 'จำนวนลังที่ขาด ยังไม่ตรงกับที่นับได้', side: 'ใส่ กว้าง ยาว สูง ให้ครบ',
     why: 'ลังนี้เริ่มทำแล้ว · เลือกเหตุผลก่อน', qtychanged: 'จำนวนลังนี้ถูกแก้ · นับใหม่อีกครั้ง'
   };
   function post(a, p) {
@@ -322,6 +324,7 @@
   function screenMenu() {
     paint(bar('งาน QC', whoRight(), 'blue'),
       '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button>' +
+      (S.me.rx ? '<div><button class="btn big rx" data-go="rx">🚚 รับของจาก LS</button><div class="muted" style="text-align:center;margin-top:4px">นับลัง · วัดขนาดลัง (ทดลอง)</div></div>' : '') +
       (canPo() ? '<div><button class="btn big po" data-go="po">📷 ถ่ายใบ PO จีน</button><div class="muted" style="text-align:center;margin-top:4px">นับเสร็จแล้ว ถ่ายใบจดลัง</div></div>' : '') +
       '<button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button><button class="btn big line" data-go="hist">🔎 ประวัติ QC (ย้อนหลัง)</button></div>');
   }
@@ -779,6 +782,146 @@
       '<div class="foot"><button class="btn" data-go="hist">🔎 ค้นอันอื่น</button><button class="btn line" data-go="menu">กลับเมนู</button></div>', false, 'histres');
   }
 
+  // ---------- v1.8 รับของจาก LS + วัดขนาดลัง (K-61 · ทีมสต็อค) ----------
+  function rxBar(t, sub, c) { return '<div class="bar ' + (c || 'rx') + '"><div><b>' + esc(t) + '</b>' + (sub ? '<div style="font-size:15px">' + esc(sub) + '</div>' : '') + '</div><span>' + esc(S.me.name || '') + '</span></div>'; }
+  function rxFail(r) { if (r.err === 'auth') return; beep(false); toast(errText(r), true); }
+  function rxWay(c) { return (c.way === 'เรือ' ? '🚢 เรือ' : '🚚 รถ') + (c.out ? ' ออกจีน ' + c.out : ''); }
+  function screenRx() {
+    camStop(); S.rx = null; S.rxM = null;
+    paint(rxBar('รับของจาก LS'), '<div class="pad"><div class="h">เลขตู้อะไร</div><div id="rxl" class="muted">กำลังโหลด…</div></div><div class="foot"><button class="btn line" data-go="menu">กลับเมนู</button></div>', false, 'rx');
+    return post('rxlist', {}).then(function (r) {
+      var el = $('rxl'); if (!el) return;
+      if (!r.ok) { el.innerHTML = '<div class="yellow">' + errText(r) + '</div><button class="btn" style="margin-top:10px" data-go="rx">ลองใหม่</button>'; return; }
+      el.className = 'jobs'; el.style.gap = '12px';
+      el.innerHTML = (r.list || []).map(function (c) {
+        var st = !c.got ? '<b style="font-size:26px;color:#0b57d0">' + c.n + '</b><br>ลัง' : (c.got.miss ? '<span class="st" style="background:#fdeceb;color:#b3261e">ขาด ' + c.got.miss + '</span>' : '<span class="st ok">รับครบ ✓</span>') + (c.todo && !c.late ? '<br><span class="st" style="background:#fff3c4;color:#5a4300;display:inline-block;margin-top:6px">รอวัด ' + c.todo + '</span>' : '');
+        return '<button class="rxc" data-rx="' + esc(c.ct) + '"><span style="text-align:left"><b>' + esc(c.no) + '</b><small>' + rxWay(c) + (c.came ? ' · มาส่ง ' + c.came : '') + '</small></span><span style="text-align:center;font-size:15px">' + st + '</span></button>';
+      }).join('') || '<div class="yellow">ยังไม่มีตู้ในระบบ</div>';
+    });
+  }
+  function rxOpen(ct) {
+    return call('rxget', { ct: ct }, 'กำลังเปิดตู้…').then(function (r) {
+      if (!r.ok) return rxFail(r);
+      S.rx = r.ct; S.rxN = ''; S.rxS = {}; S.rxD = {}; S.rxPend = null; S.rx.got ? screenRxDone() : screenRxCount();
+    });
+  }
+  function screenRxCount() {
+    var c = S.rx;
+    paint(rxBar('ตู้ ' + c.no, rxWay(c)), '<div class="pad"><div class="rxbox"><div>ในใบเขียน</div><b>' + c.n + '</b><div>ลัง/กระสอบ</div></div>' +
+      '<div class="h" style="text-align:center;font-size:24px;margin-top:10px">นับได้จริงกี่ลัง</div><input id="rxn" class="rxin" type="number" inputmode="numeric" min="0" value="' + esc(S.rxN) + '" aria-label="นับได้จริงกี่ลัง"></div>' +
+      '<div class="foot"><button class="btn rx" data-go="rxNext">ถัดไป</button><button class="btn line" data-go="rx">เลือกตู้อื่น</button></div>', false, 'rxcount');
+  }
+  function rxNext() {
+    var v = String(($('rxn') || {}).value || '').trim(); if (!/^\d{1,4}$/.test(v)) { beep(false); return toast('ใส่จำนวนลังที่นับได้ก่อน', true); }
+    S.rxN = v; var n = Number(v), c = S.rx;
+    if (n >= c.n) return rxSave();
+    S.rxS = {}; screenRxShort();
+  }
+  function rxMiss() { var t = 0; for (var k in S.rxS) t += S.rxS[k]; return t; }
+  function screenRxShort() {
+    var c = S.rx, need = c.n - Number(S.rxN), left = need - rxMiss();
+    var rows = c.rows.map(function (r) {
+      var k = S.rxS[r.ref] || 0;
+      return '<button class="rxr' + (k ? ' bad' : '') + '" data-rxs="' + esc(r.ref) + '"><span><b>' + esc(r.ref) + '</b> · ' + r.n + ' ลัง</span><span>' + (k ? '<b style="color:#b3261e">ขาด ' + k + '</b>' : 'ครบ') + '</span></button>'; }).join('');
+    var list = Object.keys(S.rxS).filter(function (k) { return S.rxS[k]; });
+    paint(rxBar('ตู้ ' + c.no + ' · ขาด ' + need + ' ลัง', 'ใบเขียน ' + c.n + ' · นับได้ ' + S.rxN, 'red'), '<div class="pad"><div class="h">แตะเลข SHIP ที่ขาด' + (left > 0 ? ' (เหลืออีก ' + left + ')' : '') + '</div><div class="muted">แตะซ้ำ = ขาดเพิ่ม · แตะจนวนกลับ = ครบ</div><div class="jobs">' + rows + '</div>' +
+      (left === 0 ? '<div class="note" style="font-size:22px"><span style="font-size:17px">เขียนบนใบก่อนเซ็น</span><br>' + list.map(function (k) { return 'ขาด ' + S.rxS[k] + ' ลัง SHIP ' + esc(k); }).join('<br>') + '</div>' : '') + '</div>' +
+      '<div class="foot"><button class="btn rx" data-go="rxSave"' + (left === 0 ? '' : ' disabled') + '>บันทึก</button><button class="btn line" data-go="rxRecount">นับใหม่</button></div>', false, 'rxshort');
+  }
+  function rxTap(ref) {
+    var c = S.rx, r = c.rows.filter(function (x) { return x.ref === ref; })[0], need = c.n - Number(S.rxN), k = S.rxS[ref] || 0;
+    if (k < r.n && rxMiss() < need) S.rxS[ref] = k + 1; else S.rxS[ref] = 0;
+    screenRxShort();
+  }
+  function rxSave() {
+    var sh = Object.keys(S.rxS).filter(function (k) { return S.rxS[k]; }).map(function (k) { return { ref: k, n: S.rxS[k] }; });
+    call('rxsave', { ct: S.rx.ct, counted: Number(S.rxN), short: sh, dent: [] }).then(function (r) { if (!r.ok) return rxFail(r); S.rx = r.ct; beep(true); toast('บันทึกแล้ว ✓'); screenRxPics(); });
+  }
+  function screenRxPics() {
+    var c = S.rx;
+    paint(rxBar('ตู้ ' + c.no + ' · ถ่ายใบส่งของ'), '<div class="pad"><div class="h">ใบนี้มี ' + c.lines + ' แถว น่าจะ ' + c.sheets + ' แผ่น</div><div>ถ่ายหลังเซ็น ให้เห็นลายเซ็น</div>' +
+      (c.pics ? '<div class="msg">ถ่ายแล้ว ' + c.pics + ' แผ่น ✓</div>' : '') + (S.rxPend ? '<div class="yellow"><b>รูปล่าสุดยังไม่ส่ง</b> อย่าปิดหน้านี้</div><button class="btn rx" data-go="rxRetry">↻ ส่งรูปอีกครั้ง</button>' : '') + '</div>' +
+      '<div class="foot"><button class="btn ' + (c.pics >= c.sheets ? 'line' : 'rx big') + '" data-go="rxShoot">📷 ' + (c.pics ? 'ถ่ายเพิ่มอีกแผ่น' : 'ถ่ายใบส่งของ') + '</button>' +
+      (c.pics ? '<button class="btn green" data-go="rxDone">รับของเสร็จ</button>' : '<button class="link" data-go="rxDone">ไว้ถ่ายทีหลัง</button>') + '</div>', false, 'rxpics');
+  }
+  function rxPicSend() {
+    if (!S.rxPend) return screenRxPics();
+    call('rxshot', S.rxPend, 'กำลังส่งรูป…').then(function (r) { if (!r.ok) { rxFail(r); if (r.err === 'photo') S.rxPend = null; return screenRxPics(); } S.rxPend = null; S.rx = r.ct; beep(true); toast('ส่งรูปแล้ว ✓'); screenRxPics(); });
+  }
+  function rxMissText(c) { return 'ตู้ ' + c.ct + ' ส่งวันที่ ' + c.came + '\nไม่ได้รับ SHIP ' + c.got.list.replace(/ x(\d+)/g, ' จำนวน $1 ลัง') + ' นะคะ\nช่วยเช็กให้หน่อยค่ะ'; }
+  function screenRxDone() {
+    var c = S.rx, top = c.rows.filter(function (r) { return r.top; }), wait = top.filter(function (r) { return !r.res || r.res === 'รอลังที่ 2'; });
+    var h = '';
+    if (c.got.miss) h += '<div class="rxred"><b>แจ้ง LS ภายใน ' + c.due + '</b><div class="rxmsg">' + esc(rxMissText(c)) + '</div><button class="btn red" data-go="rxCopyMiss">ก๊อปข้อความ</button><div class="muted">แล้ววางในกลุ่ม ST-HRUNG</div></div>';
+    if (c.got.n > c.n) h += '<div class="yellow">มาเกินใบ ' + (c.got.n - c.n) + ' ลัง · บอกรุ้งด้วยนะ</div>';
+    (c.far || []).forEach(function (f, i) { h += '<button class="rxr bad" data-rxfar="' + i + '"><span><b>' + esc(f.ref) + '</b> ขนาดไม่ตรง</span><b style="color:#b3261e">ยังไม่แจ้ง LS</b></button>'; });
+    if (wait.length && !c.late) h += '<div class="h">📏 ช่วยวัด ' + wait.length + ' ลังนี้</div><div>รถไปแล้วค่อยวัดก็ได้ · ถึง ' + c.due + '</div>' + wait.map(function (r) { return '<button class="rxr or" data-rxm="' + esc(r.ref) + '"><span><b>' + esc(r.ref) + '</b> · มา ' + r.n + ' ลัง</span><b style="color:#8a5200">วัด</b></button>'; }).join('');
+    else if (top.length && !wait.length) h += '<div class="msg">วัดลังใหญ่ครบแล้ว ✓</div>';
+    var fin = c.rows.filter(function (r) { return r.res; }).length;
+    paint(rxBar('ตู้ ' + c.no + ' · รับแล้ว ' + c.got.n + ' จาก ' + c.n, '', 'green'), '<div class="pad">' + h + (c.pics ? '' : '<button class="btn warn" data-go="rxPics">📷 ยังไม่ได้ถ่ายใบส่งของ</button>') + '</div>' +
+      '<div class="foot">' + (c.late ? '' : '<button class="btn or" data-go="rxPick">📏 วัดลังอื่น' + (fin ? ' (วัดแล้ว ' + fin + ')' : '') + '</button>') + (c.pics ? '<button class="link" data-go="rxPics">ถ่ายใบส่งของเพิ่ม (มี ' + c.pics + ')</button>' : '') + '<button class="link" data-go="rxRecount">แก้จำนวนลังที่นับ</button><button class="btn dark" data-go="rx">ตู้ถัดไป</button></div>', false, 'rxdone');
+  }
+  function rxShips() { var L = [], by = {}; S.rx.rows.forEach(function (r) { var x = by[r.ship]; if (!x) { x = by[r.ship] = { ship: r.ship, n: 0, rows: [], sack: true }; L.push(x); } x.n += r.n; x.rows.push(r); if (!r.sack) x.sack = false; }); return L.filter(function (x) { return !x.sack; }); }
+  function screenRxPick() {
+    var c = S.rx; S.rxM = null;
+    paint(rxBar('📏 วัดขนาดลัง', 'ตู้ ' + c.no + ' · วัดได้ถึง ' + c.due, 'or'), '<div class="pad"><div class="h">เลข SHIP บนลัง</div>' + rxShips().map(function (x) {
+      var one = x.rows.length === 1, ok = function (r) { return r.res ? (r.res === 'รอลังที่ 2' ? ' · รอลังที่ 2' : r.res === 'ไม่ตรง' ? ' · ไม่ตรง' : ' ✓') : ''; };
+      if (one) return '<button class="rxr' + (x.rows[0].top ? ' or' : '') + '" data-rxm="' + esc(x.rows[0].ref) + '"><b style="font-size:24px">' + esc(x.ship) + '</b><span>' + x.n + ' ลัง' + ok(x.rows[0]) + '</span></button>';
+      return '<div class="rxg"><div class="row" style="justify-content:space-between"><b style="font-size:24px">' + esc(x.ship) + '</b><span>' + x.n + ' ลัง</span></div><div>ท้ายเลขเขียนว่าอะไร</div><div class="rxt">' + x.rows.map(function (r) {
+        return '<button class="pick' + (r.top ? ' ort' : '') + '" data-rxm="' + esc(r.ref) + '">' + esc(r.ref.slice(x.ship.length)) + '<small>' + r.n + ' ลัง' + (r.res ? ok(r) : r.top ? ' · วัดก่อน' : '') + '</small></button>'; }).join('') + '</div><button class="pick" data-rxship="' + esc(x.ship) + '">ไม่มีขีดท้าย</button></div>';
+    }).join('') + '</div><div class="foot"><button class="btn line" data-go="rxDone">กลับ</button></div>', false, 'rxpick');
+  }
+  function rxStart(ref, ship) {
+    var r = ref && S.rx.rows.filter(function (x) { return x.ref === ref; })[0];
+    S.rxM = { ref: ref || '', ship: r ? r.ship : ship, n: r ? r.n : 0, v: ['', '', ''], prev: '', odd: false }; screenRxDim();
+  }
+  function rxTitle() { var M = S.rxM; return 'ตู้ ' + S.rx.no + ' · SHIP ' + (M.ref || M.ship); }
+  function screenRxDim() {
+    var M = S.rxM, f = function (i, t) { return '<label class="rxd"><span>' + t + '</span><input id="rx' + i + '" class="rxin" type="number" inputmode="decimal" value="' + esc(M.v[i]) + '"><small>ซม.</small></label>'; };
+    paint(rxBar('📏 วัดขนาดลัง', rxTitle(), 'or'), '<div class="pad">' + (M.prev ? '<div class="yellow"><b>ไม่ตรงกับใบ</b> · ' + (M.one ? 'วัดลังนี้ซ้ำอีกครั้ง' : 'วัดอีก 1 ลังให้แน่ใจ') + '<br>เก็บลังไว้ก่อน อย่าเพิ่งเปิด</div>' : '') +
+      '<div class="h">' + (M.prev ? (M.one ? 'วัดซ้ำได้เท่าไร' : 'ลังที่ 2 วัดได้เท่าไร') : 'หยิบมา 1 ลัง วัดได้เท่าไร') + '</div>' + f(0, 'กว้าง') + f(1, 'ยาว') + f(2, 'สูง') + '<div class="muted">วัดจากลังจริง ไม่ต้องดูขนาดในใบ · สลับช่องกันก็ได้</div>' + (M.odd ? '<div class="yellow"><b>เลขแปลกๆ ดูอีกที</b> · ถูกแล้วกดเทียบอีกครั้ง</div>' : '') + '</div>' +
+      '<div class="foot"><button class="btn or" data-go="rxCmp">เทียบให้</button>' + (M.prev ? '' : '<button class="btn line gr" data-go="rxCant">วัดไม่ได้ (กระสอบ / ลังบุบ)</button>') + '<button class="link" data-go="rxPick">เลือก SHIP ใหม่</button></div>', false, 'rxdim');
+  }
+  function rxCmp() {
+    var M = S.rxM, bad = false; M.v = [0, 1, 2].map(function (i) { return String(($('rx' + i) || {}).value || '').trim(); });
+    var a = M.v.map(Number); a.forEach(function (x) { if (!(x > 0)) bad = true; });
+    if (bad) { beep(false); return toast(ERR.side, true); }
+    if (!M.odd && a.some(function (x) { return x < 5 || x > 150; })) { M.odd = true; beep(false); return screenRxDim(); }
+    M.cid = poCid(); rxMeas(null);
+  }
+  function rxMeas(same) {
+    var M = S.rxM, p = { ct: S.rx.ct, ship: M.ship, ref: M.ref, dim: M.v.map(Number), prev: M.prev, cid: M.cid }; if (same !== null) p.same = same;
+    call('rxmeas', p, 'กำลังเทียบ…').then(function (r) {
+      if (!r.ok) return rxFail(r);
+      if (r.res === 'which') { M.opts = r.opts; M.total = r.total; return screenRxWhich(); }
+      S.rx = r.ct;
+      if (r.res === 'again') { beep(false); M.prev = r.id; M.ref = r.ref; M.one = r.one; M.v = ['', '', '']; M.odd = false; return screenRxDim(); }
+      if (r.res === 'far') { beep(false); S.rxF = r.farx; return screenRxFar(); }
+      beep(true); screenRxOk(r.res);
+    });
+  }
+  function screenRxOk(res) {
+    var ok = res === 'ok';
+    paint(rxBar('📏 วัดขนาดลัง', rxTitle(), 'or'), '<div class="pad">' + (ok ? '<div class="done"><b>ใช้ได้ ✓</b>ใกล้เคียงกับใบ</div>' : '<div class="yellow" style="font-size:20px"><b>จดไว้แล้ว</b><br>ระบบยังไม่รู้ว่าเป็นลังขนาดไหนในใบ เดี๋ยวรุ้งดูให้</div>') + '</div><div class="foot"><button class="btn or" data-go="rxPick">วัดลังอื่น</button><button class="btn dark" data-go="rxDone">เสร็จ</button></div>', false, 'rxok');
+  }
+  function screenRxWhich() {
+    var M = S.rxM;
+    paint(rxBar('ลังนี้ไม่มีขีดท้าย', 'SHIP ' + M.ship + ' · มา ' + M.total + ' ลัง', 'or'), '<div class="pad"><div class="h" style="font-size:22px">ใน ' + M.total + ' ลังนี้ ขนาดเท่าใบที่วัด มีกี่ลัง</div>' + M.opts.map(function (n) { return '<button class="btn line orl" data-rxn="' + n + '">' + n + ' ลัง</button>'; }).join('') + '<button class="btn line gr" data-rxn="0">ไม่แน่ใจ</button></div>', false, 'rxwhich');
+  }
+  function rxFarText(f) { return 'ตู้ ' + f.ct + ' ส่งวันที่ ' + S.rx.came + '\nSHIP ' + f.ref + ' จำนวน ' + f.n + ' ลัง\nในใบเขียน ' + f.ls.join('×') + '\nวัดจริงได้ ' + (f.a1 ? f.a1.join('×') + ' และ ' : '') + f.a2.join('×') + '\nต่างรวมประมาณ ' + f.cbm + ' คิว ช่วยเช็กให้หน่อยค่ะ'; }
+  function screenRxFar() {
+    var f = S.rxF, one = f.n === 1, li = function (a, b, c) { return '<div class="row" style="justify-content:space-between"><span>' + a + '</span><b style="font-size:22px' + (c ? ';color:#b3261e' : '') + '">' + esc(b.join('×')) + '</b></div>'; };
+    paint(rxBar('ขนาดลังไม่ตรง', 'ตู้ ' + S.rx.no + ' · SHIP ' + f.ref, 'red'), '<div class="pad"><div class="rxg" style="border-color:#9e9e9e;background:#fff">' + (f.a1 ? li(one ? 'ครั้งที่ 1' : 'ลังที่ 1', f.a1) : '') + li(one ? 'ครั้งที่ 2' : 'ลังที่ 2', f.a2) + li('LS เขียน', f.ls, 1) + '</div>' +
+      '<div class="rxred" style="text-align:center"><b style="font-size:24px">LS วัด' + (f.pct > 0 ? 'ใหญ่' : 'เล็ก') + 'กว่า ' + Math.abs(f.pct) + '%</b></div>' +
+      '<div class="h">1. ถ่ายวิดีโอ' + (one ? 'ลังนี้' : 'ลังที่ 2') + ' คลิปเดียว</div><div class="rxmsg"><b>เลข SHIP → กว้าง → ยาว → สูง</b>\nเห็นเลข 0 และเลขที่วัดได้ ค้างด้านละ 2 วินาที</div><div class="h">2. ส่งวิดีโอกับข้อความนี้ในกลุ่ม ST-HRUNG</div><div class="rxmsg">' + esc(rxFarText(f)) + '</div><div class="h" style="font-size:18px">' + (one ? 'เก็บลังนี้ไว้' : 'เก็บลังทั้ง 2 ใบไว้') + 'จน LS ตอบ</div></div>' +
+      '<div class="foot"><button class="btn red" data-go="rxCopyFar">ก๊อปข้อความ</button><button class="btn green" data-go="rxSent">ส่งแล้ว</button><button class="link" data-go="rxDone">ไว้ส่งทีหลัง</button></div>', false, 'rxfar');
+  }
+  function rxCopy(t) {
+    var done = function () { beep(true); toast('ก๊อปแล้ว ✓ ไปวางในกลุ่ม ST-HRUNG'); }, old = function () {
+      var x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.appendChild(x); x.select(); var k = false; try { k = document.execCommand('copy'); } catch (e) {} x.remove(); k ? done() : toast('ก๊อปไม่ได้ กดค้างที่ข้อความแล้วเลือกคัดลอก', true); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, old); else old();
+  }
+
   // ---------- v1.7 ถ่ายใบ PO จีน (K-61 · ทีมสต็อค) ----------
   var PO_WHY = [['มาปนกับ PO อื่น', '📦 มาปนกับ PO อื่น'], ['ส่งรูปในกลุ่ม LINE แล้ว', '💬 ส่งรูปในกลุ่ม LINE แล้ว'], ['ใบหาย', '❓ ใบหาย / ไม่มีใบ'], ['อื่นๆ', '✏️ อื่นๆ (พิมพ์)']];
   function poCid() { var c = 'abcdefghijkmnpqrstuvwxyz23456789', s = ''; for (var i = 0; i < 20; i++) s += c.charAt(Math.floor(Math.random() * c.length)); return s; }
@@ -1046,7 +1189,21 @@
     phDropYes: poDrop,
     poMixBack: function () { camStop(); screenPoNote(); },
     mvCar: function () { S.poMv.round = 'รถ'; poMove(S.poMv); },
-    mvSea: function () { S.poMv.round = 'เรือ'; poMove(S.poMv); }
+    mvSea: function () { S.poMv.round = 'เรือ'; poMove(S.poMv); },
+    rx: screenRx,
+    rxNext: rxNext,
+    rxSave: rxSave,
+    rxRecount: function () { S.rxS = {}; screenRxCount(); },
+    rxPics: screenRxPics,
+    rxShoot: function () { $('rxpic').click(); },
+    rxRetry: rxPicSend,
+    rxDone: screenRxDone,
+    rxPick: screenRxPick,
+    rxCmp: rxCmp,
+    rxCant: function () { call('rxcant', { ct: S.rx.ct, ref: S.rxM.ref, ship: S.rxM.ship }).then(function (r) { if (!r.ok) return rxFail(r); S.rx = r.ct; toast('จดไว้แล้ว ✓'); screenRxDone(); }); },
+    rxCopyMiss: function () { rxCopy(rxMissText(S.rx)); },
+    rxCopyFar: function () { rxCopy(rxFarText(S.rxF)); },
+    rxSent: function () { call('rxsent', { id: S.rxF.id }).then(function (r) { if (!r.ok) return rxFail(r); S.rx = r.ct; beep(true); toast('บันทึกแล้ว ✓ รอ LS ตอบ'); screenRxDone(); }); }
   };
 
   document.addEventListener('click', function (ev) {
@@ -1054,6 +1211,12 @@
     var t = ev.target.closest('button'); if (!t || t.disabled || S.calling) return;
     if (t.dataset.go && GO[t.dataset.go]) return GO[t.dataset.go]();
     if (t.dataset.pid) return choosePerson(t.dataset.pid);
+    if (t.dataset.rx) return rxOpen(t.dataset.rx);
+    if (t.dataset.rxs) return rxTap(t.dataset.rxs);
+    if (t.dataset.rxm) return rxStart(t.dataset.rxm, '');
+    if (t.dataset.rxship) return rxStart('', t.dataset.rxship);
+    if (t.dataset.rxn) return rxMeas(Number(t.dataset.rxn));
+    if (t.dataset.rxfar) { S.rxF = S.rx.far[Number(t.dataset.rxfar)]; return screenRxFar(); }
     if (t.dataset.po) return poOpen(t.dataset.po);
     if (t.dataset.rnd) { S.poRnd = t.dataset.rnd; return screenPo(); }
     if (t.dataset.ph) return screenPoItem(t.dataset.ph);
@@ -1086,6 +1249,13 @@
     shrink(f, 2400, 0.8, 2200000).then(function (d) {
       return shrink(f, 220, 0.5, 28000).then(function (th) { busy(false); S.poPend = { po: S.po.po, round: poRound(), photo: d, thumb: th, cid: poCid() }; poSend(); });
     }).catch(function () { busy(false); toast('ใช้รูปนี้ไม่ได้ ลองถ่ายใหม่', true); });
+  });
+  $('rxpic').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f || !S.rx) return;
+    busy(true, 'กำลังเตรียมรูป…');
+    shrink(f, 2400, 0.8, 2200000).then(function (d) { busy(false); S.rxPend = { ct: S.rx.ct, photo: d, cid: poCid() }; rxPicSend(); })
+      .catch(function () { busy(false); toast('ใช้รูปนี้ไม่ได้ ลองถ่ายใหม่', true); });
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden && camOn) { var m = S.camMode; camStop().then(function () { S.camMode = m; S.resumeCam = m; }); } else if (!document.hidden && S.resumeCam) { var r = S.resumeCam; S.resumeCam = ''; if ($('camwrap').className === 'on') camStart(r); } });
 
