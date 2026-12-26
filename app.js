@@ -2,6 +2,8 @@
  *   v1.3 (18/12/69 · K-46 ข้อ 5 · รุ้งเคาะ 13:39): เปิดช่อง "เลข PO" ในหน้าแจกงาน · สแกน QR/บาร์โค้ดใบสั่งซื้อ A4 (กล้อง/ปืน/รูป) · ป้ายสินค้า ≠ PO · ปุ่ม "PO เดิม" (ลังถัดไป PO เดียวกัน)
  *   v1.4 (18/12/69 · ไอซ์ตอบ K-46 · รุ้งเคาะ 17:16): คนแจกงาน "✏️ แก้จำนวน" ลังที่แจกวันนี้ยังไม่เสร็จ · ป้าเริ่มแล้ว = ถาม [ตอนแจกใส่จำนวนผิด] / [ของในลังไม่ครบ/เกินจริง]
  *        จอป้า: เข้าขั้นนับดึงจำนวนล่าสุด + ส่ง shown ตอนบันทึก · ถูกแก้ระหว่างนับ = ป้ายเหลืองให้นับใหม่ · "พี่พรแจก" → ชื่อคนแจกจริง
+ *   v1.7 (25/12/69 · K-61 · รุ้งเคาะ 21:23): ปุ่ม "📷 ถ่ายใบ PO จีน" (สต็อค) สแกน QR บนใบเป็นหลัก → ถ่ายใบจดลัง → มาครบแล้ว/ยังมีมาอีก · ไม่มีรูปใส่หมายเหตุ · แก้/ย้าย/เอาออก/เปิดกลับได้
+ *        · ปุ่มสแกนเลข PO ในหน้าแจกงาน เปลี่ยนชื่อเป็น "สแกน PO แจกงาน" (วิธีทำงานเดิม)
  *   v1.2: ลิงก์เปิดครั้งเดียวจากปุ่ม "งาน QC" ในน้องวิ๊ง (#t=) → แลกเป็นรหัสเครื่อง · รายชื่อเรียงทีม QC ก่อน แล้ว "มาช่วย")
  * ต่อ API: Apps Script "QC สแกนทดสอบ (ห้อง 06)" (POST text/plain JSON {a,k,p?,...})
  * ไม่มีข้อมูลบริษัทในไฟล์นี้ · รหัสส่วนตัวมาจากลิงก์ (#k= หรือ ?k=) แล้วเก็บในเครื่อง (localStorage) และลบออกจากแถบที่อยู่
@@ -9,7 +11,7 @@
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxM6OprVBIPHk0u-xS7gEtJ8Lt6GgEOTgadS4POt779YMvMjzA4otTzwO0XO_DoC91b/exec';
-  var VER = 'web-v1.6.1';
+  var VER = 'web-v1.7';
   var SHOW_LOT = true;  // v1.3 เปิด (รุ้ง 18/12: ใบสั่งซื้อ A4 ทุกลังมี QR เลข PO · เทมเพลต "ใช้อันนี้แหละ")
   var TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   var KEY_RE = /^[A-Za-z0-9]{24,64}$/;
@@ -91,6 +93,8 @@
     link: 'ปุ่มนี้ใช้ไม่ได้ · กดปุ่ม "📦 งาน QC" ในน้องวิ๊งใหม่อีกครั้ง',
     day: 'ลังนี้ค้างเกิน 7 วัน แก้ไม่ได้ (บอกทราย)', same: 'เท่าเดิม ไม่ต้องแก้', cancelled: 'ลังนี้ถูกยกเลิกแล้ว',
     done: 'ลังนี้นับเสร็จแล้ว แก้ไม่ได้ · ถ้าการ์ดนับไม่ครบขึ้นในกลุ่ม ให้กด "✏️ ตอนแจกใส่จำนวนผิด" ที่การ์ด',
+    porole: 'ปุ่มนี้สำหรับทีมสต็อคค่ะ', po: 'เลข PO ไม่ถูกต้อง · สแกน QR บนใบ PO ใหม่', round: 'ใบนี้แบ่งรถกับเรือ · เลือกรอบก่อน', why2: 'เลือกเหตุผลก่อน',
+    mix: 'ใส่เลข PO ที่มาปนกันก่อน (คนละใบกับใบนี้)', text: 'พิมพ์หมายเหตุก่อน', item: 'รายการนี้ถูกเอาออกหรือย้ายไปแล้ว',
     why: 'ลังนี้เริ่มทำแล้ว · เลือกเหตุผลก่อน', qtychanged: 'จำนวนลังนี้ถูกแก้ · นับใหม่อีกครั้ง'
   };
   function post(a, p) {
@@ -180,7 +184,7 @@
     return '<div class="pad" style="padding-bottom:4px"><div class="h">' + hint + '</div><div id="camerr" class="muted">' + sub + '</div></div>';
   }
   function camFoot(extra) {
-    var t = TOUCH ? '<button class="btn dark" data-go="labelPhoto">📸 ถ่ายรูปป้ายแทน</button>' : '';
+    var t = TOUCH ? '<button class="btn dark" data-go="labelPhoto">' + (/data-go="(poList|poMixBack|poBack)"/.test(extra || '') ? '🔳 สแกนไม่ติด ถ่ายเฉพาะ QR' : '📸 ถ่ายรูปป้ายแทน') + '</button>' : '';
     if (!TOUCH || camPref() === 'off') t += '<button class="btn line" data-go="camToggle">' + (camPref() === 'on' ? '🔫 ใช้ปืนยิงอย่างเดียว (ปิดกล้อง)' : '📷 เปิดกล้อง') + '</button>';
     return '<div class="foot">' + t + (extra || '') + '</div>';
   }
@@ -224,8 +228,9 @@
     if (hp.get('k')) k = hp.get('k'); else if (sp.get('k')) k = sp.get('k');
     var t = hp.get('t') || sp.get('t');
     S.openT = (t && /^[A-Za-z0-9]{32,64}$/.test(t)) ? t : null;
+    if (hp.get('go') === 'po' || sp.get('go') === 'po') S.goPo = true;                  // v1.7 ปุ่ม 📷 ถ่ายใบ PO จีน ในน้องวิ๊ง
     if (h || sp.get('k') || sp.get('t')) {
-      sp.delete('k'); sp.delete('t');
+      sp.delete('k'); sp.delete('t'); sp.delete('go');
       var q = sp.toString();
       try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '')); } catch (e) {}
     }
@@ -264,7 +269,8 @@
       afterMe();
     });
   }
-  function afterMe() { if (isBoss()) screenMenu(); else screenHome(); }
+  function afterMe() { if (S.goPo && canPo()) { S.goPo = false; return screenPoScan(); } S.goPo = false; if (isBoss()) screenMenu(); else screenHome(); }
+  function canPo() { return !!(S.me && (/สต็อค/.test(S.me.role || '') || S.me.id === 'P01')); }
   function screenRetry(r) {
     paint(bar('งาน QC', ''), '<div class="pad"><div class="yellow">' + errText(r) + '</div></div><div class="foot"><button class="btn" data-go="reload">ลองใหม่</button></div>');
   }
@@ -315,7 +321,9 @@
   // ---------- เมนูหัวหน้า/ผู้แจกงาน ----------
   function screenMenu() {
     paint(bar('งาน QC', whoRight(), 'blue'),
-      '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button><button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button><button class="btn big line" data-go="hist">🔎 ประวัติ QC (ย้อนหลัง)</button></div>');
+      '<div class="pad" style="gap:16px;padding-top:24px"><button class="btn big" data-go="assign">📦 แจกงาน QC</button>' +
+      (canPo() ? '<div><button class="btn big po" data-go="po">📷 ถ่ายใบ PO จีน</button><div class="muted" style="text-align:center;margin-top:4px">นับเสร็จแล้ว ถ่ายใบจดลัง</div></div>' : '') +
+      '<button class="btn big green" data-go="home">🔍 สแกนลัง (งานของฉัน)</button><button class="btn big line" data-go="hist">🔎 ประวัติ QC (ย้อนหลัง)</button></div>');
   }
 
   // ---------- จอป้า: หน้าแรก ----------
@@ -509,7 +517,7 @@
       '<div class="pad"><div class="row">' + img(J.img, 'thumb', J.code) + '<div><div class="code" style="font-size:28px">' + esc(J.code) + dayTag(J) + '</div><div class="name">' + esc(J.name || '') + '</div>' +
       '<div class="muted">ให้ ' + esc(J.toName) + ' · ตอนนี้ ' + esc(J.qty) + ' ชิ้น' + (J.status === 'กำลังทำ' ? ' · เริ่มทำแล้ว' : '') + '</div></div></div>' + qtyPart +
       '<div class="h">เลข PO <span class="muted">(ตอนนี้: ' + esc(J.lot || 'ไม่มี') + ')</span></div>' +
-      '<div class="row"><input id="fixlot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"><button class="chip" data-go="fLotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
+      '<div class="row"><input id="fixlot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"></div><button class="chip" data-go="fLotScan" style="width:100%">สแกน PO แจกงาน</button>' +
       '<button class="btn line" style="margin-top:10px" data-go="fLotSave"' + (lotChanged ? '' : ' disabled') + '>บันทึกเลข PO</button>' +
       (done ? '' : '<div class="h">เปลี่ยนคนทำ <span class="muted">(คนเดิมไม่มา / งานรีบ)</span></div>' + peopleGrid('reto', J.to) +
         '<div style="height:18px"></div><button class="btn white" style="color:#b3261e;border-color:#b3261e" data-go="fCancel">🗑 ยกเลิกลังนี้ (แจกซ้ำ / แจกผิด)</button>') +
@@ -531,7 +539,7 @@
   }
   function screenFixLotScan() {
     fixRead();
-    paint(bar('สแกนเลข PO', '', 'blue') + camBlock('ส่อง QR บนใบสั่งซื้อ (มุมขวาบน ใต้ Tracking Number)'), camFoot('<button class="btn line" data-go="fLotBack">กลับ</button>'), true, 'fixlotscan'); S.camScreen = screenFixLotScan;
+    paint(bar('สแกน PO แจกงาน', '', 'blue') + camBlock('ส่อง QR บนใบสั่งซื้อ (มุมขวาบน ใต้ Tracking Number)'), camFoot('<button class="btn line" data-go="fLotBack">กลับ</button>'), true, 'fixlotscan'); S.camScreen = screenFixLotScan;
     camStart('fixlot');
   }
   function setFixLot(raw) {
@@ -608,18 +616,18 @@
       '<button class="link" data-go="defectBack">ยกเลิก</button></div>', false, 'defect');
   }
   /** ย่อรูปในเครื่องให้ ≤1.4MB (API รับ ≤1.5MB) */
-  function shrink(file) {
+  function shrink(file, side0, q0, max0) {
     return new Promise(function (ok, no) {
       var u = URL.createObjectURL(file), im = new Image();
       im.onload = function () {
         try {
-          var side = 1280, q = 0.72, out = '';
+          var side = side0 || 1280, q = q0 || 0.72, out = '';
           for (var i = 0; i < 6; i++) {
             var s = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight));
             var c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
             c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
             out = c.toDataURL('image/jpeg', q);
-            if ((out.length - 23) * 0.75 <= 1400000) break;
+            if ((out.length - 23) * 0.75 <= (max0 || 1400000)) break;
             side = Math.round(side * 0.8); q = Math.max(0.5, q - 0.06);
           }
           URL.revokeObjectURL(u); ok(out);
@@ -676,7 +684,7 @@
       (P.found ? '<div style="color:#1e6b3a;font-weight:700;font-size:15px">สแกนแล้ว ✓</div>' : '') + '</div></div>' +
       (P.found ? '' : '<div class="yellow"><b>สินค้าใหม่ ยังไม่มีในระบบ</b> · แจกต่อได้ (ระบบใช้รหัส ' + esc(P.code) + ')</div>') +
       (!SHOW_LOT ? '' : '<div class="h">เลข PO <span class="muted">(สแกน QR ใบสั่งซื้อที่ติดลัง' + (TOUCH ? '' : ' หรือยิงปืน') + ')</span></div>' +
-      '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"><button class="chip" data-go="lotScan" style="white-space:nowrap">📷 สแกน</button></div>' +
+      '<div class="row"><input id="flot" class="txt" maxlength="40" value="' + esc(F.lot) + '" placeholder="เช่น POWT…"></div><button class="chip" data-go="lotScan" style="width:100%">สแกน PO แจกงาน</button>' +
       '<div class="chips">' + (lastPO() && F.lot !== lastPO() ? '<button class="chip" data-go="lotLast">↺ PO เดิม ' + esc(lastPO()) + '</button>' : '') +
       '<button class="chip blue' + (F.lot === 'ไม่แน่ใจ' ? ' on' : '') + '" data-go="lotUnsure">ไม่มีใบ/ไม่แน่ใจ</button></div>') +
       '<div class="h">1. ให้ใคร</div>' + ppl +
@@ -705,7 +713,7 @@
   }
   function screenLotScan() {
     readForm();
-    paint(bar('สแกนเลข PO', '', 'blue') + camBlock('ส่อง QR บนใบสั่งซื้อ (มุมขวาบน ใต้ Tracking Number)'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot'); S.camScreen = screenLotScan;
+    paint(bar('สแกน PO แจกงาน', '', 'blue') + camBlock('ส่อง QR บนใบสั่งซื้อ (มุมขวาบน ใต้ Tracking Number)'), camFoot('<button class="btn line" data-go="lotBack">กลับ</button>'), true, 'lot'); S.camScreen = screenLotScan;
     camStart('lot');
   }
 
@@ -771,6 +779,182 @@
       '<div class="foot"><button class="btn" data-go="hist">🔎 ค้นอันอื่น</button><button class="btn line" data-go="menu">กลับเมนู</button></div>', false, 'histres');
   }
 
+  // ---------- v1.7 ถ่ายใบ PO จีน (K-61 · ทีมสต็อค) ----------
+  var PO_WHY = [['มาปนกับ PO อื่น', '📦 มาปนกับ PO อื่น'], ['ส่งรูปในกลุ่ม LINE แล้ว', '💬 ส่งรูปในกลุ่ม LINE แล้ว'], ['ใบหาย', '❓ ใบหาย / ไม่มีใบ'], ['อื่นๆ', '✏️ อื่นๆ (พิมพ์)']];
+  function poCid() { var c = 'abcdefghijkmnpqrstuvwxyz23456789', s = ''; for (var i = 0; i < 20; i++) s += c.charAt(Math.floor(Math.random() * c.length)); return s; }
+  function poBar(t, right) { return bar(t, right === undefined ? esc(S.me.name || '') : right, 'po'); }
+  function poRead(raw) {                                                // เลข PO จาก QR / พิมพ์ (พิมพ์แค่ตัวเลขท้ายได้)
+    var s = String(raw || '').toUpperCase().replace(/\s+/g, ''), m = s.match(/POWT\d{5,12}/);
+    if (m) return m[0];
+    if (/^885/.test(s) && s.length > 9) return 'prod';
+    return /^\d{5,7}$/.test(s) ? 'POWT' + ('0000000' + s).slice(-7) : '';
+  }
+  function poErr(v) { beep(false); toast(v === 'prod' ? 'นี่คือป้ายสินค้า ไม่ใช่ใบ PO · สแกน QR บนใบสั่งซื้อ' : 'ไม่ใช่เลข PO · สแกน QR บนใบสั่งซื้อ (มุมขวาบน)', true); }
+  function screenPoScan() {
+    S.po = null; S.poRnd = ''; S.poPend = null; S.poAll = false;
+    paint(poBar('📷 ถ่ายใบ PO จีน') + camBlock('สแกน QR บนใบ PO (มุมขวาบน ใต้ Tracking Number)'),
+      '<div class="pad"><div class="row"><input id="poq" class="txt" maxlength="20" placeholder="สแกนไม่ติด พิมพ์เลข PO"><button class="chip" data-go="poGo" style="white-space:nowrap">เปิด</button></div><div id="powait"></div></div>' +
+      camFoot('<button class="btn line po" data-go="poList">📋 ใบที่รอรูป / รายการ PO</button>' + (isBoss() ? '<button class="btn line" data-go="menu">กลับเมนู</button>' : '')), true, 'poscan');
+    S.camScreen = screenPoScan; camStart('po');
+    post('polist', {}).then(function (r) {
+      var el = $('powait'); if (!el || !r.ok) return; S.poL = r;
+      var n = r.list.filter(function (x) { return x.tag === 'รอรูป'; }).length;
+      if (n) el.innerHTML = '<div class="yellow">🔴 <b>รอรูป ' + n + ' ใบ</b> · กดดูรายการด้านล่าง</div>';
+    });
+  }
+  function poOpen(raw) {
+    var v = poRead(raw); if (!v || v === 'prod') return poErr(v);
+    camStop();
+    return call('poget', { po: v }, 'กำลังเปิดใบ…').then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') { beep(false); toast(errText(r), true); screenPoScan(); } return; }
+      beep(true); S.po = r.po; S.poRnd = ''; S.poPend = null; S.poAll = false; screenPo();
+    });
+  }
+  function poSplit() { return !!(S.po && S.po.car && S.po.sea); }
+  function poRound() { return poSplit() ? S.poRnd : ''; }
+  function poNeedRound() { if (poSplit() && !S.poRnd) { beep(false); toast('ใบนี้แบ่งรถกับเรือ · เลือกรอบก่อน', true); return true; } return false; }
+  function poLog(rd) { return (S.po.log || []).filter(function (x) { return !poSplit() || x.round === rd || x.round === ''; }); }
+  function poEndOf(rd) { var e = S.po.end || {}; return poSplit() ? (e[rd] || '') : (e[''] || e['รถ'] || e['เรือ'] || ''); }
+  function poDt(s) { var m = String(s || '').match(/^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/); return m ? Number(m[2]) + '/' + Number(m[1]) + ' ' + m[3] : ''; }
+  var PO_ST = { '0': 'ใบร่าง', '5': 'รอจัดส่ง', '1': 'กำลังมา', '2': 'รับบางส่วน', '3': 'ปิดใบแล้ว', '4': 'ยกเลิก' };
+  function screenPo() {
+    camStop();
+    var P = S.po, sp = poSplit(), rd = poRound(), L = (!sp || rd) ? poLog(rd) : [], e = (!sp || rd) ? poEndOf(rd) : '';
+    var ph = L.filter(function (x) { return x.kind === 'รูป'; }), nt = L.filter(function (x) { return x.kind !== 'รูป'; });
+    var it = P.items || [], show = S.poAll ? it : it.slice(0, 3);
+    var head = '<div><div class="code">' + esc(P.po) + '</div><div class="muted">' + (P.known ? esc(PO_ST[P.st] || '') + ' · สั่ง ' + P.qty + ' ชิ้น' + (P.rec ? ' · รับแล้ว ' + P.rec : '') + (P.ct ? ' · ตู้ ' + esc(P.ct) : '') : '') + '</div></div>';
+    if (!P.known) head += '<div class="yellow">ใบนี้ยังไม่อยู่ในรายการ · ถ่ายได้เลย ระบบจำเลข PO ไว้ให้</div>';
+    var items = !it.length ? '' : '<div class="jobs">' + show.map(function (x) { return '<div class="muted" style="font-size:16px"><b>' + esc(x[0]) + '</b> ' + esc(x[1]) + ' · ' + x[2] + '</div>'; }).join('') +
+      (it.length > 3 ? '<button class="link" style="padding:4px;text-align:left" data-go="poItems">' + (S.poAll ? 'ย่อ' : 'ดูอีก ' + (it.length - 3) + ' รายการ') + '</button>' : '') + '</div>';
+    var round = !sp ? '' : '<div class="h">ใบนี้แบ่งรถกับเรือ · รอบไหนมาถึง</div><div class="grid2">' + [['รถ', '🚚 รถ'], ['เรือ', '🚢 เรือ']].map(function (x) {
+      var n = (P.log || []).filter(function (y) { return y.round === x[0]; }).length, en = P.end[x[0]];
+      return '<button class="pick pr' + (S.poRnd === x[0] ? ' on' : '') + '" data-rnd="' + x[0] + '">' + x[1] + (en === 'ครบ' || en === 'ขาด' ? ' ✓' : n ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>';
+    var body = '';
+    if (!sp || rd) {
+      if (P.single && !L.length) body += '<div class="msg">PO นี้มีสินค้าเดียว ไม่ต้องถ่าย ✓</div>';
+      if (ph.length) body += '<div class="h">รูปที่ถ่ายแล้ว ' + ph.length + ' หน้า <span class="muted">(แตะรูปเพื่อแก้)</span></div><div class="shots">' + ph.map(function (x, i) {
+        return '<button class="shot" data-ph="' + esc(x.id) + '">' + (/^data:image\/jpeg;base64,/.test(x.thumb) ? '<img src="' + x.thumb + '" alt="หน้า ' + (i + 1) + '">' : '<span>📄</span>') + '<small>หน้า ' + (i + 1) + ' · ' + esc(poDt(x.at)) + '</small></button>'; }).join('') + '</div>';
+      nt.forEach(function (x) { body += '<button class="note" style="text-align:left;font:inherit;font-weight:700;width:100%;cursor:pointer" data-ph="' + esc(x.id) + '">📝 ' + esc(x.why) + (x.mix ? ' ' + esc(x.mix) : '') + (x.text ? ' · ' + esc(x.text) : '') + '<div class="muted" style="font-weight:400">' + esc(x.by) + ' ' + esc(poDt(x.at)) + ' · แตะเพื่อแก้</div></button>'; });
+      if (S.poPend) body += '<div class="yellow"><b>รูปล่าสุดยังไม่ส่ง</b> (เน็ตหลุด) · รูปยังอยู่ อย่าปิดหน้านี้</div><button class="btn po" data-go="poRetry">↻ ส่งรูปอีกครั้ง</button><button class="link" data-go="poDrop0">ไม่ใช้รูปนี้</button>';
+      if (e === 'ครบ') body += '<div class="msg">✅ มาครบแล้ว' + (P.st === '3' ? '' : ' · รอปิดใบใน BigSeller') + '</div>';
+      if (e === 'ขาด') body += '<div class="note">ไม่มีมาเพิ่มแล้ว · ของขาดจริง</div>';
+      if (e === 'รอเพิ่ม') body += '<div class="yellow"><b>🕓 ยังมีมาอีก</b> · ของมาแล้ว สแกนใบนี้ถ่ายเพิ่มได้</div>';
+      if (P.st === '4') body += '<div class="yellow">ใบนี้ถูกยกเลิกใน BigSeller แล้ว</div>';
+    }
+    var foot = '';
+    if ((!sp || rd) && !S.poPend) {
+      var fin = e === 'ครบ' || e === 'ขาด';
+      foot += '<button class="btn ' + (L.length || P.single ? 'line po' : 'po big') + '" data-go="poShoot">📷 ' + (ph.length ? 'ถ่ายเพิ่มอีกหน้า' : 'ถ่ายใบจดลัง') + '</button>';
+      if (L.length && !fin && e !== 'รอเพิ่ม') foot += '<div class="h" style="text-align:center">ของ' + (rd ? 'รอบ' + rd : 'ใบนี้') + 'มาครบหรือยัง</div><button class="btn green" data-go="poFull">✅ มาครบแล้ว</button><button class="btn warn" data-go="poMore">🕓 ยังมีมาอีก</button>';
+      if (e === 'รอเพิ่ม') foot += '<button class="btn green" data-go="poFull">✅ มาครบแล้ว</button><button class="btn warn" data-go="poNoMore">ไม่มีมาเพิ่มแล้ว</button>';
+      if (fin) foot += '<button class="link" data-go="poMore">↩ กดผิด · เปิดกลับเป็น "ยังมีมาอีก"</button>';
+      if (!L.length) foot += '<button class="btn line po" data-go="poNote">📝 ไม่มีรูป ใส่หมายเหตุ</button>'; else foot += '<button class="link" data-go="poNote">📝 เพิ่มหมายเหตุ</button>';
+    }
+    foot += '<button class="btn dark" data-go="po">สแกนใบถัดไป</button>';
+    paint(poBar('📷 ถ่ายใบ PO จีน'), '<div class="pad">' + head + items + round + body + '</div><div class="foot">' + foot + '</div>', false, 'po');
+  }
+  function poSend() {
+    var x = S.poPend; if (!x) return screenPo();
+    return call('poshot', x, 'กำลังส่งรูป…').then(function (r) {
+      if (!r.ok) { beep(false); if (r.err === 'auth') return; if (r.err === 'photo') S.poPend = null; toast(errText(r), true); return screenPo(); }
+      S.poPend = null; S.po = r.po; beep(true); toast('ส่งรูปแล้ว ✓'); screenPo();
+    });
+  }
+  function poEnd(v) {
+    if (poNeedRound()) return;
+    call('poend', { po: S.po.po, round: poRound(), v: v }).then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      S.po = r.po; beep(true);
+      toast(v === 'ครบ' ? 'บันทึกแล้ว ✓ มาครบ' : v === 'ขาด' ? 'บันทึกแล้ว ✓ ของขาดจริง' : 'บันทึกแล้ว ✓ รอของมาเพิ่ม'); screenPo();
+    });
+  }
+  function screenPoNoMore() {
+    overlay('<div class="big">ไม่มีมาเพิ่มแล้ว</div><div class="mid">' + esc(S.po.po) + (poRound() ? ' · รอบ' + poRound() : '') + '<br>นับแล้วได้ครบไหม</div>' +
+      '<div class="foot"><button class="btn green" data-go="poFull">✅ ครบแล้ว</button><div style="height:10px"></div><button class="btn white" style="color:#6b3f00;font-size:24px" data-go="poShort">ของขาดจริง ไม่ส่งมาแล้ว</button><div style="height:18px"></div><button class="link" data-go="poBack">✕ กลับ</button></div>', 'yel');
+  }
+  function poNoteRead() { var a = $('pontext'), b = $('ponmix'); if (a) S.poN.text = a.value; if (b) S.poN.mix = b.value; }
+  function screenPoNote() {
+    var N = S.poN;
+    paint(poBar('📝 ใส่หมายเหตุ', esc(S.po.po)), '<div class="pad"><div class="h">ไม่มีรูปเพราะอะไร</div>' + PO_WHY.map(function (x) { return '<button class="task' + (N.why === x[0] ? ' on' : '') + '" data-pwhy="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+      (N.why === 'มาปนกับ PO อื่น' ? '<div class="h">มาปนกับใบไหน</div><div class="row"><input id="ponmix" class="txt" maxlength="20" value="' + esc(N.mix) + '" placeholder="เลข PO อีกใบ"></div><button class="chip" style="width:100%" data-go="poMixScan">📷 สแกน QR ใบนั้น</button>' : '') +
+      (N.why ? '<div class="h">หมายเหตุ <span class="muted">' + (N.why === 'อื่นๆ' ? '(ต้องพิมพ์)' : '(ไม่บังคับ)') + '</span></div><input id="pontext" class="txt" maxlength="200" value="' + esc(N.text) + '">' : '') +
+      '</div><div class="foot"><button class="btn po" data-go="poNoteSend"' + (N.why ? '' : ' disabled') + '>บันทึกหมายเหตุ</button><button class="link" data-go="poBack">กลับ</button></div>', false, 'ponote');
+  }
+  function screenPoMixScan() {
+    poNoteRead();
+    paint(poBar('สแกนใบที่มาปนกัน', '') + camBlock('สแกน QR ของ PO อีกใบ'), camFoot('<button class="btn line" data-go="poMixBack">กลับ</button>'), true, 'pomix'); S.camScreen = screenPoMixScan; camStart('pomix');
+  }
+  function poMixSet(raw) { var v = poRead(raw); if (!v || v === 'prod') return poErr(v); if (v === S.po.po) { beep(false); toast('นี่คือใบเดิม · สแกนอีกใบที่มาปนกัน', true); return; } beep(true); camStop(); S.poN.mix = v; screenPoNote(); }
+  function poNoteSend() {
+    poNoteRead(); var N = S.poN, mix = N.why === 'มาปนกับ PO อื่น' ? poRead(N.mix) : '';
+    if (N.why === 'มาปนกับ PO อื่น' && (!mix || mix === 'prod' || mix === S.po.po)) { toast(ERR.mix, true); return; }
+    if (N.why === 'อื่นๆ' && N.text.trim().length < 3) { toast(ERR.text, true); return; }
+    call('ponote', { po: S.po.po, round: poRound(), why: N.why, text: N.text, mix: mix }).then(function (r) {
+      if (!r.ok) { if (r.err !== 'auth') toast(errText(r), true); return; }
+      S.po = r.po; beep(true); toast('บันทึกหมายเหตุแล้ว ✓'); screenPo();
+    });
+  }
+  /** แตะรูป/หมายเหตุ → ย้ายใบ · เปลี่ยนรอบ · เอาออก */
+  function screenPoItem(id) {
+    var x = (S.po.log || []).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+    S.poBad = x; var pic = x.kind === 'รูป', other = x.round === 'รถ' ? 'เรือ' : 'รถ';
+    overlay((pic && /^data:image\/jpeg;base64,/.test(x.thumb) ? '<img src="' + x.thumb + '" alt="รูป" style="max-height:220px;border-radius:12px">' : '') + '<div class="mid">' + (pic ? 'รูปนี้' : '📝 ' + esc(x.why)) + ' · ' + esc(S.po.po) + (x.round ? ' รอบ' + esc(x.round) : '') + '<br><span class="muted">' + esc(x.by) + ' ' + esc(poDt(x.at)) + '</span></div>' +
+      '<div class="foot"><button class="btn po" data-go="phMove">' + (pic ? 'ถ่ายผิดใบ' : 'ใส่ผิดใบ') + ' → ย้ายไป PO อื่น</button>' + (poSplit() ? '<button class="btn line po" data-go="phRound">เปลี่ยนเป็นรอบ' + other + '</button>' : '') +
+      '<button class="btn white" style="min-height:60px;font-size:22px" data-go="phDrop">เอา' + (pic ? 'รูป' : 'หมายเหตุ') + 'นี้ออก</button><div style="height:14px"></div><button class="link" data-go="poBack">✕ ไม่แก้</button></div>', 'yel');
+  }
+  function screenPoMove() {
+    paint(poBar('ย้ายไปใบที่ถูก', '') + camBlock('สแกน QR ของใบที่ถูก'), '<div class="pad"><div class="row"><input id="pomvq" class="txt" maxlength="20" placeholder="หรือพิมพ์เลข PO ที่ถูก"><button class="chip" data-go="phMoveGo" style="white-space:nowrap">ย้าย</button></div></div>' + camFoot('<button class="btn line" data-go="poBack">ไม่ย้าย</button>'), true, 'pomv');
+    S.camScreen = screenPoMove; camStart('pomv');
+  }
+  function poMoveTo(raw) {
+    var v = poRead(raw); if (!v || v === 'prod') return poErr(v);
+    if (v === S.po.po) { beep(false); toast('นี่คือใบเดิม · สแกนใบที่ถูก', true); return; }
+    camStop(); return poMove({ id: S.poBad.id, po: v });
+  }
+  function poMoveRound() { poMove({ id: S.poBad.id, po: S.po.po, round: S.poBad.round === 'รถ' ? 'เรือ' : 'รถ' }); }
+  function poMove(p) {
+    return call('pomove', p, 'กำลังย้าย…').then(function (r) {
+      S.poBad = S.poBad || {};
+      if (!r.ok) {
+        if (r.err === 'auth') return;
+        if (r.err === 'round') { S.poMv = p; return screenPoMoveRound(p.po); }
+        beep(false); toast(errText(r), true); return screenPo();
+      }
+      S.po = r.po; S.poRnd = p.round || (S.po.log.length ? S.po.log[S.po.log.length - 1].round : ''); S.poBad = null; beep(true); toast('ย้ายแล้ว ✓ ตอนนี้อยู่ที่ ' + r.po.po + (p.round ? ' รอบ' + p.round : '')); screenPo();
+    });
+  }
+  function screenPoMoveRound(po) {
+    overlay('<div class="big">' + esc(po) + '</div><div class="mid">ใบนี้แบ่งรถกับเรือ<br>ย้ายไปรอบไหน</div><div class="foot"><button class="btn po" data-go="mvCar">🚚 รถ</button><button class="btn po" data-go="mvSea">🚢 เรือ</button><div style="height:14px"></div><button class="link" data-go="poBack">✕ ไม่ย้าย</button></div>', 'yel');
+  }
+  function screenPoDrop() {
+    var pic = S.poBad.kind === 'รูป';
+    overlay('<div class="big">เอา' + (pic ? 'รูป' : 'หมายเหตุ') + 'นี้ออก?</div><div class="mid">' + esc(S.po.po) + '</div><div class="foot"><button class="btn" style="background:#b3261e" data-go="phDropYes">เอาออก</button><div style="height:20px"></div><button class="link" data-go="poBack">✕ ไม่เอาออก</button></div>', 'yel');
+  }
+  function poDrop() {
+    call('podrop', { id: S.poBad.id }).then(function (r) {
+      S.poBad = null; if (!r.ok) { if (r.err !== 'auth') { toast(errText(r), true); screenPo(); } return; }
+      S.po = r.po; beep(true); toast('เอาออกแล้ว ✓'); screenPo();
+    });
+  }
+  var PO_GRP = [['รอรูป', '🔴 รอรูป'], ['รอปิดรอบ', '❓ ถ่ายแล้ว ยังไม่บอกว่าครบไหม'], ['รอของเพิ่ม', '🕓 ยังมีมาอีก'], ['รอปิดใน BigSeller', '🟦 มาครบแล้ว รอปิดใน BigSeller'], ['ถึงไทยแล้ว', '🟢 ถึงไทยแล้ว'], ['รับบางส่วน', '🟡 รับบางส่วน'], ['ไม่อยู่ในรายการ', '⚪ ใบที่เพิ่มเอง'], ['ระหว่างทาง', '⚪ ระหว่างทาง'], ['รอจัดส่ง', '⚪ รอจัดส่ง'], ['ร่าง', '⚪ ใบร่าง']];
+  function screenPoList() {
+    camStop();
+    paint(poBar('📋 รายการ PO จีน'), '<div class="pad"><div id="pol" class="muted">กำลังโหลด…</div></div><div class="foot"><button class="btn po" data-go="po">📷 สแกนใบ PO</button></div>', false, 'polist');
+    post('polist', {}).then(function (r) {
+      var el = $('pol'); if (!el) return;
+      if (!r.ok) { el.innerHTML = errText(r); return; }
+      S.poL = r; var h = '';
+      PO_GRP.forEach(function (g) {
+        var L = r.list.filter(function (x) { return x.tag === g[0]; }); if (!L.length) return;
+        h += '<div class="h" style="margin-top:12px;color:#1b1b1b">' + g[1] + ' (' + L.length + ')</div><div class="jobs">' + L.map(function (x) {
+          return '<button class="job" style="background:#fff;text-align:left;cursor:pointer;font:inherit" data-po="' + esc(x.po) + '"><div class="t"><b>' + esc(x.po) + '</b>' + (x.car && x.sea ? ' 🚚🚢' : x.sea ? ' 🚢' : x.car ? ' 🚚' : '') +
+            '<div>' + esc(x.items.length ? x.items[0][0] + ' ' + x.items[0][1] + (x.n > 1 ? ' +' + (x.n - 1) : '') : '') + '</div><div>' + (x.qty ? x.qty + ' ชิ้น' : '') + (x.ct ? ' · ตู้ ' + esc(x.ct) : '') + (x.n === 1 ? ' · สินค้าเดียว ไม่ต้องถ่าย' : '') + '</div></div>' +
+            (x.shots ? '<span class="st ok">📷 ' + x.shots + '</span>' : x.notes ? '<span class="st go">📝</span>' : '') + '</button>'; }).join('') + '</div>';
+      });
+      el.innerHTML = (r.at ? '<div class="muted">ข้อมูลจาก BigSeller เมื่อ ' + esc(poDt(r.at + ':00')) + '</div>' : '') + (h || '<div class="yellow">ไม่มีรายการ</div>');
+    });
+  }
+
   var HANDLERS = {
     test: function (raw, how) { testN++; beep(true); var el = $('testres'); if (el) { el.className = 'msg'; el.innerHTML = '✅ ' + esc(tail(normG(raw) || raw)) + '<br><span class="small">' + esc(raw) + ' · ' + how + ' · ครั้งที่ ' + testN + '</span>'; } },
     box: onBoxScan,
@@ -778,7 +962,10 @@
     assign: onAssignScan,
     lot: function (raw) { return setLot(raw, true); },
     fixlot: function (raw) { return setFixLot(raw); },
-    hist: function (raw) { return histFind(raw); }
+    hist: function (raw) { return histFind(raw); },
+    po: function (raw) { return poOpen(raw); },
+    pomv: function (raw) { return poMoveTo(raw); },
+    pomix: function (raw) { return poMixSet(raw); }
   };
 
   // ---------- ปุ่ม ----------
@@ -836,7 +1023,30 @@
     fCancel: screenFixCancel,
     fCancelYes: fixCancel,
     fReYes: fixReassign,
-    fReal: screenFixReal
+    fReal: screenFixReal,
+    po: function () { camStop(); screenPoScan(); },
+    poGo: function () { var el = $('poq'); if (el && el.value.trim()) poOpen(el.value); else toast('สแกน QR หรือพิมพ์เลข PO ก่อน', true); },
+    poList: screenPoList,
+    poBack: function () { S.poBad = null; screenPo(); },
+    poShoot: function () { if (poNeedRound()) return; $('popic').click(); },
+    poRetry: poSend,
+    poDrop0: function () { S.poPend = null; screenPo(); },
+    poFull: function () { poEnd('ครบ'); },
+    poMore: function () { poEnd('รอเพิ่ม'); },
+    poShort: function () { poEnd('ขาด'); },
+    poNoMore: screenPoNoMore,
+    poNote: function () { if (poNeedRound()) return; S.poN = { why: '', text: '', mix: '' }; screenPoNote(); },
+    poNoteSend: poNoteSend,
+    poMixScan: screenPoMixScan,
+    poItems: function () { S.poAll = !S.poAll; screenPo(); },
+    phMove: screenPoMove,
+    phMoveGo: function () { var el = $('pomvq'); if (el && el.value.trim()) poMoveTo(el.value); else toast('สแกน QR หรือพิมพ์เลข PO ที่ถูกก่อน', true); },
+    phRound: function () { poMoveRound(); },
+    phDrop: screenPoDrop,
+    phDropYes: poDrop,
+    poMixBack: function () { camStop(); screenPoNote(); },
+    mvCar: function () { S.poMv.round = 'รถ'; poMove(S.poMv); },
+    mvSea: function () { S.poMv.round = 'เรือ'; poMove(S.poMv); }
   };
 
   document.addEventListener('click', function (ev) {
@@ -844,6 +1054,10 @@
     var t = ev.target.closest('button'); if (!t || t.disabled || S.calling) return;
     if (t.dataset.go && GO[t.dataset.go]) return GO[t.dataset.go]();
     if (t.dataset.pid) return choosePerson(t.dataset.pid);
+    if (t.dataset.po) return poOpen(t.dataset.po);
+    if (t.dataset.rnd) { S.poRnd = t.dataset.rnd; return screenPo(); }
+    if (t.dataset.ph) return screenPoItem(t.dataset.ph);
+    if (t.dataset.pwhy) { poNoteRead(); S.poN.why = t.dataset.pwhy; return screenPoNote(); }
     if (t.dataset.reto && S.fix) return screenReassign(t.dataset.reto);
     if (t.dataset.fix) { var fj = (S.fixJobs || []).filter(function (x) { return x.j === t.dataset.fix; })[0]; if (fj) { S.fix = { job: fj, n: fj.qty }; screenFix(); } return; }
     if (t.dataset.tick) { var k = t.dataset.tick; S.ticks[k] = !S.ticks[k]; saveTicks(); return screenJob(); }
@@ -852,7 +1066,8 @@
     if (t.dataset.task) { readForm(); var a = S.form.tasks, i = a.indexOf(t.dataset.task); if (i >= 0) a.splice(i, 1); else a.push(t.dataset.task); return screenAssignForm(); }
   });
   document.addEventListener('error', function (ev) { var t = ev.target; if (t && t.tagName === 'IMG') { t.removeAttribute('alt'); t.style.visibility = 'hidden'; } }, true);
-  document.addEventListener('keydown', function (ev) { if (ev.target && ev.target.id === 'hq' && ev.key === 'Enter' && !S.calling) { ev.preventDefault(); GO.histGo(); } });
+  document.addEventListener('keydown', function (ev) { if (ev.target && ev.target.id === 'hq' && ev.key === 'Enter' && !S.calling) { ev.preventDefault(); GO.histGo(); }
+    else if (ev.target && ev.target.id === 'poq' && ev.key === 'Enter' && !S.calling) { ev.preventDefault(); GO.poGo(); } });
   document.addEventListener('input', function (ev) { if (ev.target && (ev.target.id === 'fqty')) refreshSave();
     if (ev.target && ev.target.id === 'fixlot' && S.fix) { var lb = document.querySelector('[data-go="fLotSave"]'); if (lb) lb.disabled = ev.target.value.trim() === (S.fix.job.lot || ''); }
     if (ev.target && ev.target.id === 'fixn' && S.fix) { fixRead(); var b = document.querySelector('[data-go="fSave"]'); if (b) { b.disabled = S.fix.n === S.fix.job.qty; b.textContent = 'บันทึก ' + S.fix.n + ' ชิ้น'; } var nn = document.querySelector('.stepper .n'); if (nn) nn.textContent = S.fix.n; } });
@@ -863,6 +1078,14 @@
     busy(true, 'กำลังย่อรูป…');
     shrink(f).then(function (d) { busy(false); S.defect.photo = d; screenDefect(); })
       .catch(function () { busy(false); toast('ใช้รูปนี้ไม่ได้ ลองถ่ายใหม่', true); });
+  });
+  $('popic').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f || !S.po) return;
+    busy(true, 'กำลังเตรียมรูป…');
+    shrink(f, 2400, 0.8, 2200000).then(function (d) {
+      return shrink(f, 220, 0.5, 28000).then(function (th) { busy(false); S.poPend = { po: S.po.po, round: poRound(), photo: d, thumb: th, cid: poCid() }; poSend(); });
+    }).catch(function () { busy(false); toast('ใช้รูปนี้ไม่ได้ ลองถ่ายใหม่', true); });
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden && camOn) { var m = S.camMode; camStop().then(function () { S.camMode = m; S.resumeCam = m; }); } else if (!document.hidden && S.resumeCam) { var r = S.resumeCam; S.resumeCam = ''; if ($('camwrap').className === 'on') camStart(r); } });
 
